@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Town Wiring Helper</title>
+  <meta name="claude:search" content="A fan-made wiring guide for the Roblox building game Town. Pick a build such as a sliding door, lift, shutters or camera pair, enter its sizes, and get a numbered checklist with the exact R1, R2 and colour values, plus animated diagrams. Also has a colour planner, command cheat sheet, troubleshooter and a build tracker. Dark, techy interface with a sidebar.">
+
+  <meta name="description" content="Step-by-step wiring checklists for builds in the Roblox game Town: doors, lifts, buttons, shutters, cameras, vaults and hatches.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#090d15">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111827'/%3E%3Cpath d='M9 16h14' stroke='%233ddbc9' stroke-width='3' stroke-linecap='round'/%3E%3Crect x='4' y='11' width='9' height='10' rx='2' fill='%23a3a2a5'/%3E%3Crect x='19' y='11' width='9' height='10' rx='2' fill='%233ddbc9'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script>
+    /* Apply the saved theme before first paint to avoid a flash. */
+    (function () {
+      try {
+        var s = JSON.parse(localStorage.getItem("twh-state-v1") || "null");
+        if (s && s.theme === "light") document.documentElement.setAttribute("data-theme", "light");
+      } catch (e) { /* storage blocked: keep the dark default */ }
+    })();
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <div class="shell">
+    <aside class="side" aria-label="Site">
+      <a class="brand" href="#/start" aria-label="Town Wiring Helper, start page">
+        <svg class="brand__mark" viewBox="0 0 40 40" aria-hidden="true">
+          <rect x="0.5" y="0.5" width="39" height="39" rx="11" fill="var(--panel)" stroke="var(--line-2)"/>
+          <path class="logo-wire" d="M12 20 C 17 11, 23 29, 28 20"/>
+          <path class="logo-pulse" pathLength="100" d="M12 20 C 17 11, 23 29, 28 20"/>
+          <rect class="logo-box" x="5" y="14.5" width="11" height="11" rx="3"/>
+          <text class="logo-num" x="10.5" y="20">1</text>
+          <rect class="logo-box logo-box--2" x="24" y="14.5" width="11" height="11" rx="3"/>
+          <text class="logo-num" x="29.5" y="20">2</text>
+        </svg>
+        <span class="brand__name"><strong>Town Wiring Helper</strong><span>Wiring made simple</span></span>
+      </a>
+
+      <nav class="nav" aria-label="Pages">
+        <ul id="nav"></ul>
+      </nav>
+
+      <div class="side__foot">
+        <span class="side__checked">Facts checked<br><strong id="checkedDate">December 2026</strong></span>
+        <button class="icon-btn theme-toggle" id="themeToggle" type="button" aria-label="Switch to light theme"></button>
+      </div>
+    </aside>
+
+    <main id="main" tabindex="-1">
+      <div id="storageNote"></div>
+      <div id="view"></div>
+      <footer class="site-foot">
+        <span>Town Wiring Helper is a fan-made reference for the Roblox game Town. It isn't made by or affiliated with Hapless Studios or Roblox.</span>
+        <span>Only shows information. Nothing here runs inside Roblox.</span>
+      </footer>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <noscript>
+    <p style="padding:24px">Town Wiring Helper needs JavaScript turned on to build your checklists.</p>
+  </noscript>
+
+  <script src="data.js"></script>
+  <script src="logic.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

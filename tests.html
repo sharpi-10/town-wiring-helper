@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tests · Town Wiring Helper</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; padding: 32px clamp(16px, 4vw, 48px); background: #090d15; color: #e9eef7; font: 15px/1.5 ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif; }
+    h1 { margin: 0 0 6px; font-size: 1.6rem; }
+    p { color: #9aa8bf; margin: 0 0 20px; }
+    .summary { display: inline-flex; gap: 14px; align-items: center; padding: 14px 20px; border-radius: 14px; font-weight: 800; font-size: 1.2rem; margin-bottom: 22px; }
+    .summary.pass { background: rgba(61, 220, 151, .12); color: #5ee6a8; border: 1px solid rgba(61, 220, 151, .4); }
+    .summary.fail { background: rgba(255, 107, 107, .12); color: #ff7b7b; border: 1px solid rgba(255, 107, 107, .45); }
+    h2 { font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: #6c7a93; margin: 22px 0 8px; }
+    ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+    li { padding: 8px 12px; border-radius: 10px; background: #111827; border: 1px solid #222d42; display: grid; grid-template-columns: 22px 1fr; gap: 8px; }
+    li.ok b { color: #5ee6a8; }
+    li.bad { border-color: rgba(255, 107, 107, .5); }
+    li.bad b { color: #ff7b7b; }
+    code { font: 12px ui-monospace, Menlo, monospace; color: #ffc857; display: block; margin-top: 4px; white-space: pre-wrap; }
+    a { color: #3ddbc9; }
+  </style>
+</head>
+<body>
+  <h1>Town Wiring Helper tests</h1>
+  <p>Checks the calculations in <b>logic.js</b> against the facts in <b>data.js</b>. <a href="index.html">Back to the site</a></p>
+  <div id="summary" class="summary">Running...</div>
+  <div id="results"></div>
+
+  <script src="data.js"></script>
+  <script src="logic.js"></script>
+  <script>
+  (function () {
+    "use strict";
+    var D = window.TWH_DATA, L = window.TWH;
+    var results = [];
+    var group = "General";
+
+    function section(name) { group = name; }
+    function test(name, fn) {
+      try { fn(); results.push({ group: group, name: name, ok: true }); }
+      catch (e) { results.push({ group: group, name: name, ok: false, err: e && e.message ? e.message : String(e) }); }
+    }
+    function assert(cond, msg) { if (!cond) throw new Error(msg || "assertion failed"); }
+    function eq(a, b, msg) { if (a !== b) throw new Error((msg ? msg + ": " : "") + "expected " + JSON.stringify(b) + ", got " + JSON.stringify(a)); }
+
+    var GREY = D.reservedColour.name;
+    var VARIANTS = {
+      "sliding-door": [{}, { direction: "right", width: 8 }, { width: 4.5, openS: 0.5 }],
+      "rising-door": [{}, { height: 9, rise: "", headroom: 13 }, { rise: 3 }],
+      "swinging-door": [{}, { hinge: "right", angle: 120 }],
+      "button-door": [{}, { direction: "up" }, { buttonTravel: 0 }, { distance: 3 }],
+      "pressure-plate-door": [{}, { mode: "3" }, { mode: "2", direction: "right" }],
+      "shoot-door": [{}, { kind: "target", direction: "down" }],
+      "two-stop-lift": [{}, { callButtons: true }, { from: "2", to: "-1" }],
+      "lift-with-doors": [{}, { easing: true, forceR2: "2" }],
+      "lockdown-shutters": [{}, { extraButton: true }, { shutters: [{ name: "A", distance: 3, direction: "up" }] }],
+      "camera-monitor": [{}, { pairs: [{ name: "X", colour: "Gold" }] }],
+      "vault-door": [{}, { direction: "right" }],
+      "secret-hatch": [{}, { direction: "left", distance: 3 }]
+    };
+    function eachRecipe(fn) {
+      L.recipes.forEach(function (def) {
+        (VARIANTS[def.id] || [{}]).forEach(function (inputs, vi) {
+          var r = L.buildRecipe(def.id, inputs);
+          fn(r, def.id + (vi ? " (variant " + vi + ")" : ""));
+        });
+      });
+    }
+
+    /* ---------------------------------------------------------------- */
+    section("Sliding door");
+    [6, 4, 8.5, 12, 0.5].forEach(function (w) {
+      test("Wire 2 offset equals the door width (" + w + " studs)", function () {
+        var r = L.buildRecipe("sliding-door", { width: w });
+        eq(r.offset, w, "offset");
+        eq(L.slidingOffset(w), w, "slidingOffset()");
+        var w2 = r.parts.filter(function (p) { return p.r1 === 2; })[0];
+        assert(w2, "no wire 2 part");
+        assert(w2.place.indexOf(L.fmt(w) + " studs") === 0, "wire 2 place should start with " + L.fmt(w) + " studs, got: " + w2.place);
+        var m = r.diagram.move;
+        eq(Math.hypot(m.x, m.y, m.z), w, "diagram move distance");
+      });
+    });
+    test("Slide direction sets the sign of the offset", function () {
+      eq(L.buildRecipe("sliding-door", { direction: "left" }).diagram.move.x, -6);
+      eq(L.buildRecipe("sliding-door", { direction: "right" }).diagram.move.x, 6);
+    });
+
+    /* ---------------------------------------------------------------- */
+    section("Lift travel");
+    test("Ground to Floor 3 at 14 studs = 28", function () { eq(L.liftTravel("0", "2", 14), 28); });
+    test("Travel is the same going down (Floor 3 to Ground = 28)", function () { eq(L.liftTravel(2, 0, 14), 28); });
+    test("Basement to Ground at 14 = 14", function () { eq(L.liftTravel(-1, 0, 14), 14); });
+    test("Same level = 0", function () { eq(L.liftTravel(1, 1, 14), 0); });
+    test("Two-stop lift recipe uses levels apart x level height", function () {
+      var r = L.buildRecipe("two-stop-lift", { from: "0", to: "2", levelHeight: 14 });
+      eq(r.travel, 28, "travel");
+      var w2 = r.parts.filter(function (p) { return p.r1 === 2; })[0];
+      assert(w2.place.indexOf("28 studs") === 0, "wire 2 place should say 28 studs: " + w2.place);
+      eq(L.buildRecipe("two-stop-lift", { from: "0", to: "1", levelHeight: 12 }).travel, 12);
+    });
+    test("Same-level lift shows a danger warning", function () {
+      var r = L.buildRecipe("two-stop-lift", { from: "1", to: "1" });
+      assert(r.warnings.some(function (w) { return w.level === "danger"; }), "expected a danger warning");
+    });
+    test("Sample Security HQ lift is 28 studs", function () {
+      var f = D.sampleProject.features.filter(function (x) { return x.id === "lift"; })[0];
+      eq(L.buildRecipe(f.recipe, f.inputs).travel, 28);
+    });
+
+    /* ---------------------------------------------------------------- */
+    section("Colour planner");
+    function names(n) { var a = []; for (var i = 0; i < n; i++) a.push({ name: "System " + (i + 1) }); return a; }
+    function checkPlan(plan) {
+      var used = {};
+      plan.assignments.forEach(function (a) {
+        if (!a.colour) return;
+        assert(a.colour !== GREY, "assigned the reserved colour to " + a.name);
+        assert(L.paletteNames().indexOf(a.colour) !== -1, a.colour + " is not in the palette");
+        assert(!used[a.colour], a.colour + " given to two systems");
+        used[a.colour] = true;
+      });
+    }
+    test("Palette has 16 unique colours and never includes " + GREY, function () {
+      var n = L.paletteNames();
+      eq(n.length, 16, "palette size");
+      eq(new Set(n).size, 16, "unique names");
+      assert(n.indexOf(GREY) === -1, "palette includes the reserved colour");
+    });
+    test("16 systems get 16 different colours", function () {
+      var p = L.planColours(names(16));
+      checkPlan(p);
+      eq(p.assignments.filter(function (a) { return a.colour; }).length, 16);
+      eq(p.overflow, 0);
+    });
+    test("20 systems: 16 colours, 4 left over, still no duplicates", function () {
+      var p = L.planColours(names(20));
+      checkPlan(p);
+      eq(p.overflow, 4);
+    });
+    test("A duplicate pick is moved to a free colour; the first keeps it", function () {
+      var p = L.planColours([{ name: "A", colour: "Really red" }, { name: "B", colour: "Really red" }]);
+      checkPlan(p);
+      eq(p.assignments[0].colour, "Really red");
+      assert(p.assignments[1].colour !== "Really red", "B still Really red");
+    });
+    test("A system set to " + GREY + " is reassigned", function () {
+      var p = L.planColours([{ name: "A", colour: GREY }]);
+      checkPlan(p);
+      assert(p.assignments[0].colour && p.assignments[0].colour !== GREY);
+    });
+    test("Unknown colour names are replaced", function () {
+      var p = L.planColours([{ name: "A", colour: "Not a colour" }]);
+      checkPlan(p);
+      assert(L.paletteNames().indexOf(p.assignments[0].colour) !== -1);
+    });
+    test("Random lists (300 runs) never share a colour or use " + GREY, function () {
+      var opts = L.paletteNames().concat([GREY, "", "Nope"]);
+      var seed = 7;
+      function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+      for (var run = 0; run < 300; run++) {
+        var n = 1 + Math.floor(rnd() * 24), sys = [];
+        for (var i = 0; i < n; i++) sys.push({ name: "S" + i, colour: rnd() < 0.7 ? opts[Math.floor(rnd() * opts.length)] : undefined });
+        checkPlan(L.planColours(sys));
+      }
+    });
+    test("Clash finder reports shared colours", function () {
+      var c = L.colourClashes([{ name: "A", colour: "Gold" }, { name: "B", colour: "Gold" }, { name: "C", colour: "Cyan" }]);
+      eq(c.clashes.length, 1);
+      eq(c.clashes[0].colour, "Gold");
+    });
+
+    /* ---------------------------------------------------------------- */
+    section("Every recipe");
+    test("There are 12 recipes", function () { eq(L.recipes.length, 12); });
+    eachRecipe(function (r, label) {
+      test(label + ": has R1 = 1, R1 = 2 and a !wc step" + (r.needsStartEnd ? "" : " (camera/monitor: !wc only)"), function () {
+        var has1 = r.parts.some(function (p) { return p.r1 === 1; });
+        var has2 = r.parts.some(function (p) { return p.r1 === 2; });
+        var wc = r.steps.some(function (s) { return s.text.indexOf("{{cmd:!wc}}") !== -1; });
+        if (r.needsStartEnd) {
+          assert(has1, "no part with R1 = 1");
+          assert(has2, "no part with R1 = 2");
+        }
+        assert(wc, "no !wc step");
+      });
+      test(label + ": Copy as text contains every R1 and R2 value", function () {
+        var text = L.recipeToText(r);
+        var lines = text.split("\n");
+        r.parts.forEach(function (p) {
+          if (p.r1 == null) return;
+          var want = "- " + p.name + ": R1 " + p.r1 + " | R2 " + p.r2 + " |";
+          assert(lines.some(function (l) { return l.indexOf(want) === 0; }), "missing line starting: " + want);
+        });
+        assert(text.indexOf("{{") === -1, "unconverted token in text");
+      });
+      test(label + ": " + GREY + " is only used on start and end wires", function () {
+        r.parts.forEach(function (p) {
+          if (p.colour === GREY) assert(p.r1 === 1 || p.r1 === 2, p.name + " (R1 " + p.r1 + ") is " + GREY);
+          if (p.r1 === 1 || p.r1 === 2) eq(p.colour, GREY, p.name + " colour");
+        });
+      });
+      test(label + ": step keys are unique", function () {
+        var keys = r.steps.map(function (s) { return s.key; });
+        eq(new Set(keys).size, keys.length);
+      });
+    });
+
+    /* ---------------------------------------------------------------- */
+    section("Warnings and checks");
+    test("Rising door warns when height + rise is more than the headroom", function () {
+      var r = L.buildRecipe("rising-door", { height: 9, rise: "", headroom: 13 });
+      assert(r.warnings.some(function (w) { return w.level === "danger" && /headroom/.test(w.text); }), "no headroom warning");
+    });
+    test("Rising door has no headroom warning when it fits", function () {
+      var r = L.buildRecipe("rising-door", { height: 6, rise: 6, headroom: 13 });
+      assert(!r.warnings.some(function (w) { return /headroom/.test(w.text); }), "unexpected warning");
+    });
+    test("Rising door: blank rise means the door's height", function () {
+      eq(L.buildRecipe("rising-door", { height: 7, rise: "" }).offset, 7);
+    });
+    test("Sound IDs 1 to 15 are flagged; 0, blank and 16 are not", function () {
+      [1, 8, 15].forEach(function (n) { assert(L.checkSound(String(n)).warning, n + " not flagged"); });
+      ["", "0", "16", "1234567"].forEach(function (s) { eq(L.checkSound(s).warning, null, "'" + s + "'"); });
+    });
+    test("A glitchy sound ID shows up as a recipe warning", function () {
+      var r = L.buildRecipe("sliding-door", { sound: "7" });
+      assert(r.warnings.some(function (w) { return w.level === "danger" && /between 1 and 15/.test(w.text) && /glitch/.test(w.text); }), "no Image ID warning");
+    });
+    test("Camera pairs sharing a colour are flagged", function () {
+      var r = L.buildRecipe("camera-monitor", { pairs: [{ name: "A", colour: "Gold" }, { name: "B", colour: "Gold" }] });
+      assert(r.warnings.some(function (w) { return w.level === "danger"; }));
+    });
+    test("Lift with doors needs three different colours", function () {
+      var r = L.buildRecipe("lift-with-doors", { colourDoor: "Gold", colourCar: "Gold" });
+      assert(r.warnings.some(function (w) { return w.level === "danger" && /different/.test(w.text); }));
+    });
+    test("Unverified recipes and parts are marked", function () {
+      eq(L.buildRecipe("swinging-door", {}).confidence, "unverified");
+      var cam = L.buildRecipe("lift-with-doors", {}).parts.filter(function (p) { return p.name === "Camera block"; })[0];
+      eq(cam.confidence, "unverified");
+    });
+
+    /* ---------------------------------------------------------------- */
+    section("Data");
+    test("Every fact has a valid confidence and source", function () {
+      var lists = [D.gettingStarted, D.wireFacts, D.commands, D.keybinds, D.goldenRules];
+      lists.forEach(function (list) {
+        list.forEach(function (f) {
+          assert(D.confidence[f.confidence], "bad confidence on: " + (f.text || f.cmd || f.keys || f.title));
+          assert(D.sources[f.source], "unknown source " + f.source);
+        });
+      });
+      D.wireTypes.forEach(function (t) {
+        t.confidence.forEach(function (c) { assert(D.confidence[c], "bad confidence on type " + t.r1); });
+        assert(D.sources[t.source], "unknown source on type " + t.r1);
+      });
+      D.troubleshooter.forEach(function (s) {
+        s.checks.forEach(function (c) {
+          [].concat(c.confidence).forEach(function (x) { assert(D.confidence[x], "bad confidence in " + s.id); });
+          assert(D.sources[c.source], "unknown source in " + s.id);
+        });
+      });
+    });
+    test("Wire transparency is -500", function () { eq(D.wire.transparency, -500); });
+    test("Troubleshooter covers the 9 required symptoms", function () {
+      ["nothing-moves", "broke-after-edit", "wrong-way", "wrong-distance", "glitches", "button-dead", "monitor-blank", "wc-refuses", "shaky-lift"].forEach(function (id) {
+        assert(D.troubleshooter.some(function (s) { return s.id === id; }), "missing " + id);
+      });
+    });
+    test("Every Security HQ feature builds without errors", function () {
+      D.sampleProject.features.forEach(function (f) {
+        var r = L.buildRecipe(f.recipe, f.inputs);
+        assert(r.parts.length > 0, f.name);
+      });
+    });
+    test("Security HQ has the 9 save names in order", function () {
+      eq(D.sampleProject.stages.map(function (s) { return s.save; }).join(","),
+        "hq-1-basement,hq-2-shell,hq-3-first-door,hq-4-doors,hq-5-lift,hq-6-cameras,hq-7-lockdown,hq-8-vault,hq-9-call-buttons");
+    });
+    test("Import rejects other files and accepts an export", function () {
+      eq(L.validateImport({ foo: 1 }).ok, false);
+      eq(L.validateImport(null).ok, false);
+      var ok = L.validateImport({ app: "town-wiring-helper", version: 1, project: L.projectFromSample() });
+      eq(ok.ok, true);
+    });
+
+    /* ---------------------------------------------------------------- */
+    var pass = results.filter(function (r) { return r.ok; }).length;
+    var fail = results.length - pass;
+    var sum = document.getElementById("summary");
+    sum.className = "summary " + (fail ? "fail" : "pass");
+    sum.textContent = (fail ? "✗ " : "✓ ") + pass + " passed, " + fail + " failed (" + results.length + " tests)";
+    var out = "", last = null;
+    results.forEach(function (r) {
+      if (r.group !== last) { out += (last ? "</ul>" : "") + "<h2>" + r.group + "</h2><ul>"; last = r.group; }
+      var name = r.name.replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; });
+      var err = r.err ? "<code>" + r.err.replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }) + "</code>" : "";
+      out += '<li class="' + (r.ok ? "ok" : "bad") + '"><b>' + (r.ok ? "✓" : "✗") + "</b><span>" + name + err + "</span></li>";
+    });
+    document.getElementById("results").innerHTML = out + "</ul>";
+    document.title = (fail ? "✗ " : "✓ ") + pass + "/" + results.length + " · Tests";
+    window.__TWH_TEST_RESULTS = { pass: pass, fail: fail, total: results.length, results: results };
+  })();
+  </script>
+</body>
+</html>
