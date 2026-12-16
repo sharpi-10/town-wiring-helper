@@ -196,6 +196,9 @@
   const sel = (id, label, options, def, help) => ({ id: id, type: "select", label: label, options: options, def: def, help: help });
   const colourField = (id, label, def, help) => ({ id: id, type: "colour", label: label, def: def, help: help });
   const check = (id, label, def, help) => ({ id: id, type: "checkbox", label: label, def: def, help: help });
+  const choice = (id, label, options, def, help) => ({ id: id, type: "choice", label: label, options: options, def: def, help: help });
+  /** Show a field only while every input in cond has that value. Nested fields sit indented under their switch. */
+  const when = (f, cond, nested) => (Object.keys(cond).length ? Object.assign(f, { showIf: cond, nested: !!nested }) : f);
   const sound = (help) => ({ id: "sound", type: "sound", label: "Sound (Image ID)", def: "", help: help || "Optional. An audio asset ID from the Creator Store. Leave blank for no sound." });
 
   const slideDirs = [
@@ -218,7 +221,8 @@
         if (f.integer) n = Math.round(n);
         return n;
       }
-      case "select": {
+      case "select":
+      case "choice": {
         const vals = f.options.map((o) => String(o.v));
         return vals.includes(String(v)) ? String(v) : String(f.def);
       }
@@ -283,7 +287,7 @@
     let t = "Make " + label + ": press " + key(K.newPart) + " for a new part and paint it " + p.colour +
       ". Press " + key(K.texture) + " and add a Texture (not a Decal) with Transparency " + TR +
       ", R1 " + p.r1 + r2 + " and Image ID " + p.imageId + ".";
-    if (p.partTransparency != null) t += " Then set the part's own Transparency to " + p.partTransparency + " so E lands on the button.";
+    if (p.partTransparency != null) t += " Then set the part's own Transparency to " + p.partTransparency + " so E lands on " + (p.eOn || "the button") + ".";
     if (how) t += " " + how;
     return step(section, t);
   }
@@ -358,6 +362,111 @@
     return { parts: parts, steps: steps };
   }
 
+  /**
+   * A lever group. Town has no lever part: this is a button group whose wire 2 is rotated
+   * on the spot instead of moved, so the handle tips over on a pivot (the official rotation rule).
+   */
+  function leverGroup(o) {
+    const g = o.group;
+    const sec = o.section;
+    const hide = { partTransparency: W.buttonWirePartTransparency, eOn: "the lever" };
+    const parts = [
+      plainPart(g, "Lever handle", "Your choice", (o.place || "Where players pull it, e.g. on the wall beside the door.") + " A thin upright bar, about 0.4 x 2 x 0.4 studs."),
+      wirePart(g, "Lever wire 1 (start)", T.START, o.seconds, "0", GREY, "At the bottom end of the handle. This point is the pivot. Part Transparency 1.", hide),
+      wirePart(g, "Lever wire 2 (end)", T.END, o.seconds, "0", GREY,
+        "Same spot as wire 1, rotated " + o.angle + "° on the axis that runs along the wall, so the handle tips towards you. Part Transparency 1.",
+        Object.assign({ confidence: "unverified" }, hide)),
+      wirePart(g, "Sender", T.SENDER, 1, "0", o.colour, "Anywhere in the lever group. Senders have no distance limit inside your plot.")
+    ];
+    const steps = [
+      step(sec, "Press " + key(K.newPart) + " to make the lever handle, a thin upright bar about 0.4 x 2 x 0.4 studs, and press " + key(K.move) + " to put it " + (o.where || "where players will pull it") + "."),
+      wireStep(sec, parts[1], "lever wire 1", "Put it at the bottom end of the handle. That point is the pivot the lever turns on."),
+      wireStep(sec, parts[2], "lever wire 2",
+        "Put it on exactly the same spot as wire 1, then rotate it " + o.angle + "° on the axis that runs along the wall, so the top of the handle tips towards you. The lever turns by the angle between the two wires."),
+      wireStep(sec, parts[3], "the sender", "It sends " + o.colour + " to every receiver of that colour on your plot. It fires only when wire 1's time (R2 " + parts[1].r2 + ") completes, so keep that number small."),
+      groupStep(sec, ["the lever handle", "both lever wires", "the sender"])
+    ];
+    return { parts: parts, steps: steps };
+  }
+
+  /** The button or lever group a door's receiver listens to, from the form's control inputs. */
+  function controlGroup(i, o) {
+    return i.controlType === "lever"
+      ? leverGroup({ group: "Lever group", section: "Build the lever", colour: i.colour, seconds: i.buttonS, angle: i.leverAngle, where: o.where, place: o.place })
+      : buttonGroup({ group: "Button group", section: "Build the button", colour: i.colour, seconds: i.buttonS, travel: i.buttonTravel, where: o.where, place: o.place });
+  }
+
+  function controlWarnings(i, thing) {
+    const lever = i.controlType === "lever";
+    const w = lever ? "lever" : "button";
+    const out = [
+      badge("official", "A " + thing + " with a receiver (type 4) opens and closes only from its button." + (lever ? " Here the lever is that button." : ""), "info", "wiki-signal-door"),
+      badge("official", "The sender and receiver must be exactly the same colour (" + i.colour + "). " + D.colourReminder, "info", "wiki-type3"),
+      badge("official", "Setting the part Transparency of the " + w + "'s wire 1 and wire 2 to 1 makes them non-interactable, so E lands on the " + w + ".", "info", "wiki-signal-door")
+    ];
+    if (lever) {
+      out.push(badge("unverified", "Town has no lever part. This lever is a button group whose handle tips over instead of pushing in, using the official rotation rule. The guides don't say whether it stays tipped or springs back like a button, so test it in game.", "warn"));
+      out.push(badge("official", "Rotating the wire pair rotates the object, pivoting on the centre of wires 1 and 2.", "info", "wiki"));
+      out.push(badge(null, "Building tip: if you add a base plate behind the lever, keep it out of the lever group so only the handle turns.", "info"));
+    } else if (i.buttonTravel === 0) {
+      out.push(badge("unverified", "With a button push of 0, wire 1 and wire 2 sit on the same spot. The guides don't say whether a zero move still fires the sender.", "warn"));
+    }
+    return out;
+  }
+
+  /**
+   * The optional "Open it with a button or lever" for doors that normally open with E.
+   * Null when the box isn't ticked. Otherwise: the receiver for the door group, the control group,
+   * its warnings, a key value, the signal path and the test step.
+   */
+  function doorControl(i, o) {
+    if (!i.control) return null;
+    const lever = i.controlType === "lever";
+    const name = lever ? "Lever" : "Button";
+    const lower = name.toLowerCase();
+    const recv = wirePart(o.group, "Receiver", T.RECEIVER, null, "0", i.colour, "Anywhere in the " + o.thing + " group, e.g. on top of the " + o.thing + ".");
+    const g = controlGroup(i, {
+      where: "on the wall beside the " + o.thing,
+      place: (lever ? "Where players pull it" : "Where players press it") + ", e.g. on the wall beside the " + o.thing + "."
+    });
+    return {
+      name: name,
+      recv: recv,
+      recvStep: wireStep(o.section, recv, "the receiver", "Put it anywhere in the " + o.thing + " group, e.g. on top of the " + o.thing + "."),
+      parts: g.parts,
+      steps: g.steps,
+      warnings: controlWarnings(i, o.thing),
+      value: { label: name + " colour", value: i.colour, colour: i.colour },
+      flow: {
+        nodes: [{ id: "b", label: name, sub: "sender", col: 0, row: 0 }, { id: "d", label: o.Thing, sub: "receiver", col: 1, row: 0 }],
+        edges: [{ from: "b", to: "d", colour: i.colour }]
+      },
+      test: (moves) => "Press " + key(K.interact) + " on the " + lower + ". The " + o.thing + " should " + moves + ". Pressing " + key(K.interact) + " on the " + o.thing + " itself does nothing now."
+    };
+  }
+
+  const controlTypes = [{ v: "button", label: "Button" }, { v: "lever", label: "Lever" }];
+
+  /** Button push, lever angle and timing, shown for whichever control is picked. */
+  function controlTuning(cond, nested) {
+    const and = (extra) => Object.assign({}, cond, extra);
+    return [
+      when(num("buttonTravel", "Button push", 0.2, { min: 0, max: 2, step: 0.1, help: "How far the button moves in. 0 = it stays still (not confirmed)." }), and({ controlType: "button" }), nested),
+      when(num("leverAngle", "Lever tip angle", 45, { unit: "°", min: 1, max: 180, step: 1, integer: true, help: "How far the handle tips over: the rotation on lever wire 2." }), and({ controlType: "lever" }), nested),
+      when(secs("buttonS", "Button or lever time", 0.2, "R2 on both of its wires. The sender fires when wire 1's time completes."), cond, nested)
+    ];
+  }
+
+  /** The tick box and its options, for doors that open with E unless you tick it. */
+  function controlFields(colourDef) {
+    const on = { control: true };
+    return [
+      check("control", "Open it with a button or lever", false, "Adds a receiver to the door and a separate button or lever. Pressing E on the door itself then does nothing."),
+      when(choice("controlType", "Use a", controlTypes, "button"), on, true),
+      when(colourField("colour", "Signal colour", colourDef, "The sender and receiver must be exactly this colour. Pick from your colour planner."), on, true)
+    ].concat(controlTuning(on, true));
+  }
+
   function badge(confidence, text, level, source) {
     return { confidence: confidence || null, text: text, level: level || "info", source: source || null };
   }
@@ -383,7 +492,7 @@
       secs("openS", "Open time", 1, "Wire 2's R2: seconds to slide open."),
       secs("closeS", "Close time", 1, "Wire 1's R2: seconds to slide shut."),
       sound("Optional. Plays when the door is activated (wire 1's Image ID).")
-    ]),
+    ], controlFields("Really blue")),
     build(i) {
       const offset = slidingOffset(i.width);
       const snd = checkSound(i.sound);
@@ -395,24 +504,27 @@
         dir: i.direction, distance: offset, openS: i.openS, closeS: i.closeS, soundId: snd.id,
         goWord: "slide open", backWord: "slide shut"
       });
+      const ctl = doorControl(i, { group: "Door group", section: "Build the door", thing: "door", Thing: "Door" });
+      if (ctl) { m.parts.push(ctl.recv); m.steps.push(ctl.recvStep); }
+      const moves = "slide " + fmt(offset) + " studs " + i.direction + " in " + fmt(i.openS) + " s";
       const steps = prepSteps().concat(m.steps, [
-        groupStep("Build the door", ["the door panel", "wire 1", "wire 2"])
-      ], finishSteps("Press " + key(K.interact) + " on the door. It should slide " + fmt(offset) + " studs " + i.direction + " in " + fmt(i.openS) + " s. Press " + key(K.interact) + " again to close it.", "sliding-door"));
-      const warnings = [
-        badge("official", "A door with plain wire 1 and wire 2 opens and closes when you press E on it.", "info", "wiki-interactable-door"),
+        groupStep("Build the door", ["the door panel", "wire 1", "wire 2"].concat(ctl ? ["the receiver"] : []))
+      ], ctl ? ctl.steps : [], finishSteps(ctl ? ctl.test(moves)
+        : "Press " + key(K.interact) + " on the door. It should " + moves + ". Press " + key(K.interact) + " again to close it.", "sliding-door"));
+      const warnings = (ctl ? [] : [badge("official", "A door with plain wire 1 and wire 2 opens and closes when you press E on it.", "info", "wiki-interactable-door")]).concat([
         badge("official", "The door moves by the offset between wire 1 and wire 2. Here that's " + fmt(offset) + " studs, its full width, so the doorway opens fully.", "info", "wiki"),
         badge(null, "Building tip: leave " + fmt(offset) + " studs of clear space on the " + i.direction + " of the doorway for the door to slide into.", "info")
-      ];
+      ], ctl ? ctl.warnings : []);
       if (snd.warning) warnings.unshift(snd.warning);
       return {
         values: [
           { label: "Wire 2 offset", value: fmt(offset) + " studs " + i.direction, key: "offset" },
           { label: "Open (wire 2 R2)", value: fmt(i.openS) + " s" },
           { label: "Close (wire 1 R2)", value: fmt(i.closeS) + " s" }
-        ],
+        ].concat(ctl ? [ctl.value] : []),
         offset: offset,
-        parts: m.parts, steps: steps, warnings: warnings,
-        diagram: { kind: "slide", view: "front", w: i.width, h: i.height, move: offsetVector(i.direction, offset), openS: i.openS, closeS: i.closeS }
+        parts: m.parts.concat(ctl ? ctl.parts : []), steps: steps, warnings: warnings,
+        diagram: { kind: "slide", view: "front", w: i.width, h: i.height, move: offsetVector(i.direction, offset), openS: i.openS, closeS: i.closeS, flow: ctl ? ctl.flow : null }
       };
     }
   });
@@ -430,7 +542,7 @@
       secs("openS", "Open time", 1, "Wire 2's R2: seconds to rise."),
       secs("closeS", "Close time", 1, "Wire 1's R2: seconds to come back down."),
       sound("Optional. Plays when the door is activated.")
-    ],
+    ].concat(controlFields("Really blue")),
     build(i) {
       const rise = i.rise === "" ? i.height : i.rise;
       const top = i.height + rise;
@@ -445,9 +557,12 @@
         w1How: "Press " + key(K.move) + " and put it beside the door, e.g. at its foot. R2 " + fmt(i.closeS) + " is the seconds to come back down.",
         w2How: "Press " + key(K.move) + " and place it exactly " + fmt(rise) + " studs straight above wire 1. R2 " + fmt(i.openS) + " is the seconds to rise."
       });
+      const ctl = doorControl(i, { group: "Door group", section: "Build the door", thing: "door", Thing: "Door" });
+      if (ctl) { m.parts.push(ctl.recv); m.steps.push(ctl.recvStep); }
+      const moves = "rise " + fmt(rise) + " studs in " + fmt(i.openS) + " s";
       const steps = prepSteps().concat(m.steps, [
-        groupStep("Build the door", ["the door panel", "wire 1", "wire 2"])
-      ], finishSteps("Press " + key(K.interact) + " on the door. It should rise " + fmt(rise) + " studs in " + fmt(i.openS) + " s.", "rising-door"));
+        groupStep("Build the door", ["the door panel", "wire 1", "wire 2"].concat(ctl ? ["the receiver"] : []))
+      ], ctl ? ctl.steps : [], finishSteps(ctl ? ctl.test(moves) : "Press " + key(K.interact) + " on the door. It should " + moves + ".", "rising-door"));
       const warnings = [];
       if (snd.warning) warnings.push(snd.warning);
       if (!risingFits(i.height, rise, i.headroom)) {
@@ -456,16 +571,17 @@
       if (rise < i.height) {
         warnings.push(badge(null, "The door only rises " + fmt(rise) + " of its " + fmt(i.height) + " studs, so the bottom " + fmt(i.height - rise) + " studs of the doorway stay blocked.", "warn"));
       }
-      warnings.push(badge("official", "A door with plain wire 1 and wire 2 opens and closes when you press E on it.", "info", "wiki-interactable-door"));
+      if (ctl) ctl.warnings.forEach((w) => warnings.push(w));
+      else warnings.push(badge("official", "A door with plain wire 1 and wire 2 opens and closes when you press E on it.", "info", "wiki-interactable-door"));
       return {
         values: [
           { label: "Wire 2 offset", value: fmt(rise) + " studs up", key: "offset" },
           { label: "Door top when open", value: fmt(top) + " / " + fmt(i.headroom) + " studs", bad: top > i.headroom },
           { label: "Open / close", value: fmt(i.openS) + " s / " + fmt(i.closeS) + " s" }
-        ],
+        ].concat(ctl ? [ctl.value] : []),
         offset: rise,
-        parts: m.parts, steps: steps, warnings: warnings,
-        diagram: { kind: "slide", view: "front", w: i.width, h: i.height, move: offsetVector("up", rise), openS: i.openS, closeS: i.closeS, ceiling: i.headroom }
+        parts: m.parts.concat(ctl ? ctl.parts : []), steps: steps, warnings: warnings,
+        diagram: { kind: "slide", view: "front", w: i.width, h: i.height, move: offsetVector("up", rise), openS: i.openS, closeS: i.closeS, ceiling: i.headroom, flow: ctl ? ctl.flow : null }
       };
     }
   });
@@ -480,7 +596,7 @@
       secs("openS", "Open time", 1, "Wire 2's R2."),
       secs("closeS", "Close time", 1, "Wire 1's R2."),
       sound()
-    ]),
+    ], controlFields("Really blue")),
     build(i) {
       const snd = checkSound(i.sound);
       const size = fmt(i.width) + " x " + fmt(i.height) + " x " + fmt(i.thickness);
@@ -491,27 +607,32 @@
         wirePart(g, "Wire 1 (start)", T.START, i.closeS, snd.id, GREY, "On the hinge line: the " + i.hinge + " edge of the door, at its middle height."),
         wirePart(g, "Wire 2 (end)", T.END, i.openS, "0", GREY, "Same spot as wire 1, rotated " + i.angle + "° around the vertical axis.")
       ];
+      const ctl = doorControl(i, { group: g, section: sec, thing: "door", Thing: "Door" });
+      if (ctl) parts.push(ctl.recv);
+      const wrongWay = "If it swings the wrong way or into the wall, " + cmd("!uwc") + ", rotate wire 2 the other way (-" + i.angle + "°), then " + cmd("!wc") + ".";
       const steps = prepSteps().concat([
         step(sec, "Press " + key(K.newPart) + " to make the door panel, size it " + size + " studs, and press " + key(K.move) + " to put it in the doorway."),
         wireStep(sec, parts[1], "wire 1 (start)", "Press " + key(K.move) + " and put it on the " + i.hinge + " edge of the door. That edge is the hinge."),
         wireStep(sec, parts[2], "wire 2 (end)", "Put it on exactly the same spot as wire 1, then rotate it " + i.angle + "° around the vertical axis. The door turns by the angle between the two wires."),
-        step(sec, "Why the same spot? The door pivots on the centre point between wire 1 and wire 2, so stacking them on the hinge makes that centre the hinge."),
-        groupStep(sec, ["the door panel", "wire 1", "wire 2"])
-      ], finishSteps("Press " + key(K.interact) + " on the door. If it swings the wrong way or into the wall, " + cmd("!uwc") + ", rotate wire 2 the other way (-" + i.angle + "°), then " + cmd("!wc") + ".", "swinging-door"));
+        step(sec, "Why the same spot? The door pivots on the centre point between wire 1 and wire 2, so stacking them on the hinge makes that centre the hinge.")
+      ], ctl ? [ctl.recvStep] : [], [
+        groupStep(sec, ["the door panel", "wire 1", "wire 2"].concat(ctl ? ["the receiver"] : []))
+      ], ctl ? ctl.steps : [], finishSteps(ctl ? ctl.test("swing open " + i.angle + "°") + " " + wrongWay
+        : "Press " + key(K.interact) + " on the door. " + wrongWay, "swinging-door"));
       const warnings = [
         badge("unverified", "The official page's swinging-door tab is unfinished. This recipe follows the official rotation rule but hasn't been confirmed.", "warn", "wiki"),
         badge("official", "Rotating the wire pair rotates the object, pivoting on the centre of wires 1 and 2.", "info", "wiki")
-      ];
+      ].concat(ctl ? ctl.warnings.filter((w) => !/^Rotating the wire pair/.test(w.text)) : []);
       if (snd.warning) warnings.unshift(snd.warning);
       return {
         values: [
           { label: "Wire 2 rotation", value: i.angle + "° (same spot)", key: "offset" },
           { label: "Hinge", value: i.hinge + " edge" },
           { label: "Open / close", value: fmt(i.openS) + " s / " + fmt(i.closeS) + " s" }
-        ],
+        ].concat(ctl ? [ctl.value] : []),
         offset: 0,
-        parts: parts, steps: steps, warnings: warnings,
-        diagram: { kind: "swing", w: i.width, angle: i.angle, hinge: i.hinge, openS: i.openS, closeS: i.closeS }
+        parts: parts.concat(ctl ? ctl.parts : []), steps: steps, warnings: warnings,
+        diagram: { kind: "swing", w: i.width, angle: i.angle, hinge: i.hinge, openS: i.openS, closeS: i.closeS, flow: ctl ? ctl.flow : null }
       };
     }
   });
@@ -528,11 +649,11 @@
       num("distance", "Move distance", "", { optional: true, placeholder: "Width (or height if rising)", help: "Blank = the full width (or height when rising)." }),
       secs("openS", "Open time", d.openS, "Door wire 2's R2."),
       secs("closeS", "Close time", d.closeS, "Door wire 1's R2."),
-      colourField("colour", "Signal colour", d.colour, "The sender and receiver must be exactly this colour. Pick from your colour planner."),
-      num("buttonTravel", "Button push", 0.2, { min: 0, max: 2, step: 0.1, help: "How far the button moves in. 0 = it stays still (not confirmed)." }),
-      secs("buttonS", "Button time", 0.2, "R2 on both button wires. The sender fires when wire 1's time completes."),
+      choice("controlType", "Open it with a", controlTypes, "button"),
+      colourField("colour", "Signal colour", d.colour, "The sender and receiver must be exactly this colour. Pick from your colour planner.")
+    ].concat(controlTuning({}, false), [
       sound("Optional. Plays when the door is activated.")
-    ];
+    ]);
   }
 
   function buildButtonDoor(i, o) {
@@ -552,18 +673,15 @@
     door.steps.push(wireStep("Build the " + o.thingLower, recv, "the receiver", "Put it anywhere in the " + o.thingLower + " group, e.g. on top of the " + o.thingLower + "."));
     door.steps.push(groupStep("Build the " + o.thingLower, ["the " + o.thingLower + " panel", "wire 1", "wire 2", "the receiver"]));
 
-    const btn = buttonGroup({
-      group: "Button group", section: "Build the button", colour: i.colour, seconds: i.buttonS, travel: i.buttonTravel,
-      where: o.buttonWhere, place: o.buttonPlace
+    const lever = i.controlType === "lever";
+    const ctlName = lever ? "Lever" : "Button";
+    const btn = controlGroup(i, {
+      where: o.buttonWhere,
+      place: o.buttonPlace || (lever ? "Where players pull it" : "Where players press it") + ", e.g. on the wall beside the " + o.thingLower + "."
     });
     const steps = prepSteps().concat(door.steps, btn.steps,
-      finishSteps("Press " + key(K.interact) + " on the button. The " + o.thingLower + " should " + (rising ? "rise " : "slide ") + fmt(dist) + " studs " + i.direction + " in " + fmt(i.openS) + " s. Pressing E on the " + o.thingLower + " itself does nothing now.", o.save));
-    const warnings = [
-      badge("official", "A door with a receiver (type 4) opens and closes only from its button.", "info", "wiki-signal-door"),
-      badge("official", "The sender and receiver must be exactly the same colour (" + i.colour + "). " + D.colourReminder, "info", "wiki-type3"),
-      badge("official", "Setting the part Transparency of the button's wire 1 and wire 2 to 1 makes them non-interactable, so E lands on the button.", "info", "wiki-signal-door")
-    ];
-    if (i.buttonTravel === 0) warnings.push(badge("unverified", "With a button push of 0, wire 1 and wire 2 sit on the same spot. The guides don't say whether a zero move still fires the sender.", "warn"));
+      finishSteps("Press " + key(K.interact) + " on the " + ctlName.toLowerCase() + ". The " + o.thingLower + " should " + (rising ? "rise " : "slide ") + fmt(dist) + " studs " + i.direction + " in " + fmt(i.openS) + " s. Pressing E on the " + o.thingLower + " itself does nothing now.", o.save));
+    const warnings = controlWarnings(i, "door");
     if (snd.warning) warnings.unshift(snd.warning);
     if (o.extraWarnings) o.extraWarnings.forEach((w) => warnings.push(w));
     return {
@@ -576,14 +694,14 @@
       parts: door.parts.concat(btn.parts), steps: steps, warnings: warnings,
       diagram: {
         kind: "slide", view: "front", w: i.width, h: i.height, move: offsetVector(i.direction, dist), openS: i.openS, closeS: i.closeS,
-        flow: { nodes: [{ id: "b", label: "Button", sub: "sender", col: 0, row: 0 }, { id: "d", label: o.thing, sub: "receiver", col: 1, row: 0 }], edges: [{ from: "b", to: "d", colour: i.colour }] }
+        flow: { nodes: [{ id: "b", label: ctlName, sub: "sender", col: 0, row: 0 }, { id: "d", label: o.thing, sub: "receiver", col: 1, row: 0 }], edges: [{ from: "b", to: "d", colour: i.colour }] }
       }
     };
   }
 
   RECIPES.push({
     id: "button-door", title: "Button door", icon: "button", group: "Doors", confidence: "official",
-    blurb: "A door that only opens from its own button.",
+    blurb: "A door that only opens from its own button or lever.",
     fields: buttonDoorFields({ direction: "left", width: 6, height: 9, thickness: 1, openS: 1, closeS: 1, colour: "Really blue" }),
     build(i) {
       return buildButtonDoor(i, { thing: "Door", thingLower: "door", doorGroup: "Door group", save: "button-door" });
@@ -1088,7 +1206,7 @@
       secs("openS", "Open time", 1),
       secs("closeS", "Close time", 1),
       sound()
-    ],
+    ].concat(controlFields("Really blue")),
     build(i) {
       const sideways = i.direction === "left" || i.direction === "right";
       const dist = i.distance === "" ? (sideways ? i.width : i.length) : i.distance;
@@ -1104,25 +1222,28 @@
         w1How: "Press " + key(K.move) + " and put it beside the hatch, e.g. just under the floor. R2 " + fmt(i.closeS) + " is the seconds to slide shut.",
         w2How: "Place it exactly " + fmt(dist) + " studs " + d.label + " from wire 1, at the same height and rotation. R2 " + fmt(i.openS) + " is the seconds to slide open."
       });
-      const steps = prepSteps().concat(m.steps, [groupStep("Build the hatch", ["the hatch", "wire 1", "wire 2"])],
-        finishSteps("Press " + key(K.interact) + " on the hatch. It should slide " + fmt(dist) + " studs " + i.direction + ".", "hatch"));
+      const ctl = doorControl(i, { group: "Hatch group", section: "Build the hatch", thing: "hatch", Thing: "Hatch" });
+      if (ctl) { m.parts.push(ctl.recv); m.steps.push(ctl.recvStep); }
+      const moves = "slide " + fmt(dist) + " studs " + i.direction;
+      const steps = prepSteps().concat(m.steps, [groupStep("Build the hatch", ["the hatch", "wire 1", "wire 2"].concat(ctl ? ["the receiver"] : []))],
+        ctl ? ctl.steps : [], finishSteps(ctl ? ctl.test(moves) : "Press " + key(K.interact) + " on the hatch. It should " + moves + ".", "hatch"));
       const warnings = [
         badge("official", "It's the sliding door rule laid flat: the hatch moves by the offset between wire 1 and wire 2.", "info", "wiki"),
         badge(null, "Building tip: if the hatch slides into the floor beside it, the two parts overlap. Sink the hatch slightly, or leave a gap under the floor for it to slide into.", "info")
-      ];
+      ].concat(ctl ? ctl.warnings : []);
       if (snd.warning) warnings.unshift(snd.warning);
       return {
         values: [
           { label: "Wire 2 offset", value: fmt(dist) + " studs " + i.direction, key: "offset" },
           { label: "Hatch", value: size },
           { label: "Open / close", value: fmt(i.openS) + " s / " + fmt(i.closeS) + " s" }
-        ],
+        ].concat(ctl ? [ctl.value] : []),
         offset: dist,
-        parts: m.parts, steps: steps, warnings: warnings,
+        parts: m.parts.concat(ctl ? ctl.parts : []), steps: steps, warnings: warnings,
         diagram: {
           kind: "slide", view: "top", w: i.width, h: i.length,
           move: { x: d.x * dist, y: d.z * dist, z: 0 },
-          openS: i.openS, closeS: i.closeS
+          openS: i.openS, closeS: i.closeS, flow: ctl ? ctl.flow : null
         }
       };
     }

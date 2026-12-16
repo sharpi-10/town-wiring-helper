@@ -47,18 +47,18 @@
 
     var GREY = D.reservedColour.name;
     var VARIANTS = {
-      "sliding-door": [{}, { direction: "right", width: 8 }, { width: 4.5, openS: 0.5 }],
-      "rising-door": [{}, { height: 9, rise: "", headroom: 13 }, { rise: 3 }],
-      "swinging-door": [{}, { hinge: "right", angle: 120 }],
-      "button-door": [{}, { direction: "up" }, { buttonTravel: 0 }, { distance: 3 }],
+      "sliding-door": [{}, { direction: "right", width: 8 }, { width: 4.5, openS: 0.5 }, { control: true }, { control: true, controlType: "lever", leverAngle: 60 }],
+      "rising-door": [{}, { height: 9, rise: "", headroom: 13 }, { rise: 3 }, { control: true, controlType: "lever" }],
+      "swinging-door": [{}, { hinge: "right", angle: 120 }, { control: true }, { control: true, controlType: "lever" }],
+      "button-door": [{}, { direction: "up" }, { buttonTravel: 0 }, { distance: 3 }, { controlType: "lever" }],
       "pressure-plate-door": [{}, { mode: "3" }, { mode: "2", direction: "right" }],
       "shoot-door": [{}, { kind: "target", direction: "down" }],
       "two-stop-lift": [{}, { callButtons: true }, { from: "2", to: "-1" }],
       "lift-with-doors": [{}, { easing: true, forceR2: "2" }],
       "lockdown-shutters": [{}, { extraButton: true }, { shutters: [{ name: "A", distance: 3, direction: "up" }] }],
       "camera-monitor": [{}, { pairs: [{ name: "X", colour: "Gold" }] }],
-      "vault-door": [{}, { direction: "right" }],
-      "secret-hatch": [{}, { direction: "left", distance: 3 }]
+      "vault-door": [{}, { direction: "right" }, { controlType: "lever" }],
+      "secret-hatch": [{}, { direction: "left", distance: 3 }, { control: true, controlType: "lever" }]
     };
     function eachRecipe(fn) {
       L.recipes.forEach(function (def) {
@@ -205,6 +205,88 @@
       test(label + ": step keys are unique", function () {
         var keys = r.steps.map(function (s) { return s.key; });
         eq(new Set(keys).size, keys.length);
+      });
+    });
+
+    /* ---------------------------------------------------------------- */
+    section("Button or lever");
+    var PRESS_E_DOORS = ["sliding-door", "rising-door", "swinging-door", "secret-hatch"];
+    var ALWAYS_CONTROLLED = ["button-door", "vault-door"];
+    function byR1(r, n) { return r.parts.filter(function (p) { return p.r1 === n; }); }
+    function fieldOf(id, fid) { return L.getRecipe(id).fields.filter(function (f) { return f.id === fid; })[0]; }
+
+    test("Every door that opens with E has the tick box, off by default", function () {
+      PRESS_E_DOORS.forEach(function (id) {
+        var f = fieldOf(id, "control");
+        assert(f && f.type === "checkbox", id + " has no control tick box");
+        eq(L.defaultInputs(id).control, false, id + " default");
+      });
+    });
+    test("Button and vault doors offer a Button or Lever choice", function () {
+      ALWAYS_CONTROLLED.forEach(function (id) {
+        var f = fieldOf(id, "controlType");
+        assert(f && f.type === "choice", id + " has no choice");
+        eq(f.options.map(function (o) { return o.v; }).join(","), "button,lever", id + " options");
+        eq(L.defaultInputs(id).controlType, "button", id + " default");
+      });
+    });
+    test("Unticked: no receiver or sender, and the test is pressing E on the door", function () {
+      PRESS_E_DOORS.forEach(function (id) {
+        var r = L.buildRecipe(id, {});
+        eq(byR1(r, 3).length + byR1(r, 4).length, 0, id + " sender/receiver count");
+        assert(!r.diagram.flow, id + " should have no signal path");
+      });
+    });
+    PRESS_E_DOORS.forEach(function (id) {
+      ["button", "lever"].forEach(function (type) {
+        test(id + " with a " + type + ": receiver on the door, sender in the same colour", function () {
+          var r = L.buildRecipe(id, { control: true, controlType: type, colour: "Gold" });
+          var recv = byR1(r, 4), send = byR1(r, 3);
+          eq(recv.length, 1, "receivers");
+          eq(send.length, 1, "senders");
+          eq(recv[0].colour, "Gold", "receiver colour");
+          eq(send[0].colour, "Gold", "sender colour");
+          var ctlGroup = type === "lever" ? "Lever group" : "Button group";
+          eq(send[0].group, ctlGroup, "sender group");
+          assert(recv[0].group !== ctlGroup, "receiver should be in the door's group");
+          var g = r.parts.filter(function (p) { return p.group === ctlGroup; });
+          assert(g.some(function (p) { return p.r1 === 1; }) && g.some(function (p) { return p.r1 === 2; }), ctlGroup + " needs its own wire 1 and wire 2");
+          assert(r.steps.some(function (s) { return /the receiver, then press/.test(s.text); }), "the door's group step should include the receiver");
+          assert(r.steps.some(function (s) { return s.text.indexOf("on the " + type + ". The ") !== -1; }), "test step should press E on the " + type);
+          eq(r.diagram.flow.nodes[0].label, type === "lever" ? "Lever" : "Button", "signal path");
+        });
+      });
+    });
+    test("Lever wire 2 is rotated by the tip angle and marked not confirmed", function () {
+      var r = L.buildRecipe("sliding-door", { control: true, controlType: "lever", leverAngle: 60 });
+      var w1 = r.parts.filter(function (p) { return p.name === "Lever wire 1 (start)"; })[0];
+      var w2 = r.parts.filter(function (p) { return p.name === "Lever wire 2 (end)"; })[0];
+      assert(w1 && w2, "lever wires missing");
+      assert(w2.place.indexOf("rotated 60°") !== -1, "wire 2 place: " + w2.place);
+      eq(w2.confidence, "unverified", "wire 2 confidence");
+      eq(w1.partTransparency, D.wire.buttonWirePartTransparency, "wire 1 part transparency");
+      eq(w2.partTransparency, D.wire.buttonWirePartTransparency, "wire 2 part transparency");
+      assert(r.steps.some(function (s) { return /so E lands on the lever/.test(s.text); }), "no 'E lands on the lever' step");
+      assert(r.warnings.some(function (w) { return w.confidence === "unverified" && /no lever part/.test(w.text); }), "no unverified lever warning");
+    });
+    test("A lever replaces the button on a button door", function () {
+      var r = L.buildRecipe("button-door", { controlType: "lever" });
+      assert(!r.parts.some(function (p) { return p.name === "Button"; }), "still has a Button part");
+      assert(r.parts.some(function (p) { return p.name === "Lever handle"; }), "no lever handle");
+      eq(byR1(r, 3).length, 1, "one sender");
+    });
+    test("The button door's default text is unchanged (saved ticks still match)", function () {
+      var r = L.buildRecipe("button-door", {});
+      assert(r.warnings.some(function (w) { return w.text === "A door with a receiver (type 4) opens and closes only from its button."; }), "receiver warning text changed");
+      assert(r.steps.some(function (s) { return s.text.indexOf("on the button. The door should slide 6 studs left in 1 s.") !== -1; }), "test step changed");
+    });
+    test("Fields that appear on a tick point at real fields", function () {
+      L.recipes.forEach(function (def) {
+        var ids = def.fields.map(function (f) { return f.id; });
+        def.fields.forEach(function (f) {
+          if (!f.showIf) return;
+          Object.keys(f.showIf).forEach(function (k) { assert(ids.indexOf(k) !== -1, def.id + "." + f.id + " depends on missing " + k); });
+        });
       });
     });
 

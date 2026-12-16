@@ -70,6 +70,7 @@
     rise: '<path d="M3 21V3h18v18"/><rect x="7" y="5.5" width="10" height="7"/><path d="M12 20v-4.5M9.8 17.6 12 15.4l2.2 2.2"/>',
     swing: '<path d="M4 3h16v18H4z"/><path d="M4 3l8 3v15H4z"/><circle cx="10" cy="13" r=".9"/>',
     button: '<rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/><circle cx="12" cy="12" r="3.5"/>',
+    lever: '<path d="M4 20h16"/><path d="M7.5 20v-1.5a4.5 4.5 0 0 1 9 0V20"/><path d="M12 15.5l5-10"/><circle cx="17.6" cy="4.4" r="2"/>',
     plate: '<path d="M2.5 18l4-3.5h11l4 3.5h-19z"/><path d="M12 3.5v7M9.3 8 12 10.7 14.7 8"/>',
     target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',
     lift: '<rect x="5" y="2.5" width="14" height="19" rx="1.5"/><path d="M9 9.5l3-3 3 3M9 14.5l3 3 3-3"/>',
@@ -541,6 +542,13 @@
           L.paletteNames().map((n) => '<option value="' + esc(n) + '"' + (n === v ? " selected" : "") + ">" + esc(n) + (use[n] ? " · " + esc(use[n].join(", ")) : "") + "</option>").join("") +
           "</select></span>" + help + "</div>";
       }
+      case "choice":
+        return '<div class="field"><span class="field__label" id="' + id + '-l">' + esc(f.label) + "</span>" +
+          '<div class="choice" role="radiogroup" aria-labelledby="' + id + '-l"' + desc + ">" +
+          f.options.map((o) =>
+            '<label class="choice__opt"><input type="radio" name="' + id + '" id="' + id + "-" + esc(o.v) + '" value="' + esc(o.v) + '" data-path="' + path + '"' +
+            (String(o.v) === String(v) ? " checked" : "") + '><span class="choice__face">' + (ICONS[o.v] ? icon(o.v) : "") + esc(o.label) + "</span></label>"
+          ).join("") + "</div>" + help + "</div>";
       case "checkbox":
         return '<label class="switch" for="' + id + '"><input type="checkbox" id="' + id + '" data-path="' + path + '"' + (v ? " checked" : "") + desc +
           '><span class="switch__track"></span><span class="switch__text">' + esc(f.label) + (f.help ? "<small>" + esc(f.help) + "</small>" : "") + "</span></label>";
@@ -572,7 +580,28 @@
   function formHTML(id) {
     const def = L.getRecipe(id);
     const raw = rawInputs(id);
-    return def.fields.map((f) => fieldHTML(f, raw[f.id], f.id)).join("");
+    const inp = L.normaliseInputs(id, raw);
+    return def.fields.map((f) => {
+      const h = fieldHTML(f, raw[f.id], f.id);
+      if (!f.showIf) return h;
+      return '<div class="cond' + (f.nested ? " cond--nested" : "") + '" data-showif="' + esc(JSON.stringify(f.showIf)) + '"' +
+        (showMatches(f.showIf, inp) ? "" : " hidden") + ">" + h + "</div>";
+    }).join("");
+  }
+
+  function showMatches(cond, inp) {
+    return Object.keys(cond).every((k) => inp[k] === cond[k]);
+  }
+
+  /** Shows or hides the fields that depend on a tick box or choice, with a short reveal. */
+  function applyShowIf(form, id) {
+    const inp = L.normaliseInputs(id, rawInputs(id));
+    $$(".cond", form).forEach((el) => {
+      const show = showMatches(JSON.parse(el.getAttribute("data-showif")), inp);
+      if (show === !el.hidden) return;
+      el.hidden = !show;
+      if (show) bump(el, "reveal");
+    });
   }
 
   function setPath(obj, path, val) {
@@ -705,7 +734,8 @@
         }
       }
       save();
-      if (e.type === "change" || el.type === "checkbox" || el.tagName === "SELECT") {
+      applyShowIf(form, id);
+      if (e.type === "change" || el.type === "checkbox" || el.type === "radio" || el.tagName === "SELECT") {
         clearTimeout(timer);
         renderOut(false);
       } else {

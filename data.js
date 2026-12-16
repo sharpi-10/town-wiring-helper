@@ -371,7 +371,7 @@
         final: "Type !uwc then !wc to rewire. If it keeps glitching, rebuild the group from separate parts."
       },
       {
-        id: "button-dead", title: "A button does nothing", icon: "button",
+        id: "button-dead", title: "A button or lever does nothing", icon: "button",
         checks: [
           { q: "Are the sender and the receiver exactly the same colour?", fix: "Paint the sender part and the receiver part the exact same colour. Check the colour name in the paint tool.", confidence: "official", source: "wiki-type3" },
           { q: "Are the button and the thing it controls both on your plot?", fix: "Senders reach every receiver of the same colour on your plot, with no distance limit, but only inside the plot. Move both onto your plot.", confidence: "official", source: "wiki-type3" },
