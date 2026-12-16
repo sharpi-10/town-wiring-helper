@@ -58,7 +58,8 @@
 
   const paletteNames = () => D.palette.map((p) => p.name);
   const colourInfo = (name) =>
-    D.palette.find((p) => p.name === name) || (name === GREY ? D.reservedColour : null);
+    D.palette.find((p) => p.name === name) || (D.partColours || []).find((p) => p.name === name) ||
+    (name === GREY ? D.reservedColour : null);
 
   /* ------------------------------------------------------------------ */
   /* Directions                                                          */
@@ -367,6 +368,7 @@
    * on the spot instead of moved, so the handle tips over on a pivot (the official rotation rule).
    */
   function leverGroup(o) {
+    if (o.style === "console") return consoleLeverGroup(o);
     const g = o.group;
     const sec = o.section;
     const hide = { partTransparency: W.buttonWirePartTransparency, eOn: "the lever" };
@@ -389,10 +391,70 @@
     return { parts: parts, steps: steps };
   }
 
+  /** Console lever sizes in studs (wide x tall x long). A suggested build, not a game rule. */
+  const CONSOLE = {
+    base: [3, 1, 5], slot: [0.3, 0.1, 4], slotGap: 0.8, track: [1, 0.1, 3.6],
+    arm: [0.3, 1.5, 0.3], bar: [2.4, 0.6, 0.6], cap: 0.7
+  };
+  const dims = (a) => a.map(fmt).join(" x ");
+
+  /**
+   * A console lever: a slotted base that stays still, and a handle (two arms, a cylinder crossbar
+   * and two red ball caps) that tips back along the slots. Same wiring as the simple lever.
+   */
+  function consoleLeverGroup(o) {
+    const C = CONSOLE;
+    const bg = "Lever base (stays still)";
+    const g = o.group;
+    const sec = o.section;
+    const bsec = "Build the lever base";
+    const hide = { partTransparency: W.buttonWirePartTransparency, eOn: "the lever" };
+    const where = o.where || "where players can reach it";
+    const parts = [
+      plainPart(bg, "Base", "Dark stone grey", (o.place || "Where players can reach it, e.g. on a desk beside the door.") + " " + dims(C.base) + " studs (wide x tall x long). Not wired."),
+      plainPart(bg, "Left slot", "Really black", dims(C.slot) + " studs, on top of the base, running front to back, " + fmt(C.slotGap) + " studs left of the middle."),
+      plainPart(bg, "Right slot", "Really black", dims(C.slot) + " studs, the same but " + fmt(C.slotGap) + " studs right of the middle."),
+      plainPart(bg, "Red track", "Really red", dims(C.track) + " studs, on top of the base between the two slots."),
+      plainPart(g, "Left arm", "Dark stone grey", dims(C.arm) + " studs, standing upright in the middle of the left slot."),
+      plainPart(g, "Right arm", "Dark stone grey", dims(C.arm) + " studs, standing upright in the middle of the right slot."),
+      plainPart(g, "Crossbar (Cylinder)", "Light stone grey", dims(C.bar) + " studs, lying left to right across the tops of both arms."),
+      plainPart(g, "Left cap (Ball)", "Really red", fmt(C.cap) + " studs across, on the left end of the crossbar."),
+      plainPart(g, "Right cap (Ball)", "Really red", fmt(C.cap) + " studs across, on the right end of the crossbar."),
+      wirePart(g, "Lever wire 1 (start)", T.START, o.seconds, "0", GREY, "On top of the base, halfway between the bottoms of the two arms. This point is the pivot. Part Transparency 1.", hide),
+      wirePart(g, "Lever wire 2 (end)", T.END, o.seconds, "0", GREY,
+        "Same spot as wire 1, rotated " + o.angle + "° on the left-to-right axis (the one the crossbar lies along), so the handle tips back along the slots. Part Transparency 1.",
+        Object.assign({ confidence: "unverified" }, hide)),
+      wirePart(g, "Sender", T.SENDER, 1, "0", o.colour, "Tucked under or behind the base, out of sight. Senders have no distance limit inside your plot.")
+    ];
+    const w1 = parts[9], w2 = parts[10], snd = parts[11];
+    const steps = [
+      step(bsec, "Press " + key(K.newPart) + ", pick a Normal part and press " + key(K.resize) + " to size it " + dims(C.base) + " studs (wide x tall x long). Paint it Dark stone grey and press " + key(K.move) + " to put it " + where + ". This is the base. It stays still, so it never goes in the lever group."),
+      step(bsec, "Make the two slots: two Normal parts " + dims(C.slot) + " studs, painted Really black. Lay them on top of the base, running front to back, " + fmt(C.slotGap) + " studs each side of the middle."),
+      step(bsec, "Make the red track: a Normal part " + dims(C.track) + " studs, painted Really red, laid on top of the base between the slots."),
+      step(bsec, "Optional, for the sloped look: put a Wedge part along each edge of the base, painted Dark stone grey, and a thin Light stone grey strip on the front. Keep these out of the lever group too."),
+      step(sec, "Make the two arms: two Normal parts " + dims(C.arm) + " studs, painted Dark stone grey. Stand one upright in the middle of each slot, with its bottom end on the base."),
+      step(sec, "Make the crossbar: press " + key(K.newPart) + " and pick a Cylinder. Size it " + dims(C.bar) + " studs and paint it Light stone grey. Lay it left to right across the tops of both arms (press " + key(K.rotate) + " to turn it if it stands up)."),
+      step(sec, "Make the two end caps: two Ball parts " + fmt(C.cap) + " studs across, painted Really red. Put one on each end of the crossbar."),
+      wireStep(sec, w1, "lever wire 1", "Put it on top of the base, halfway between the bottoms of the two arms. That point is the pivot the handle tips on."),
+      wireStep(sec, w2, "lever wire 2",
+        "Put it on exactly the same spot as wire 1, then press " + key(K.rotate) + " and rotate it " + o.angle + "° on the left-to-right axis (the one the crossbar lies along), so the handle tips back along the slots. The handle turns by the angle between the two wires."),
+      wireStep(sec, snd, "the sender", "Tuck it under or behind the base, out of sight. It sends " + o.colour + " to every receiver of that colour on your plot. It fires only when wire 1's time (R2 " + w1.r2 + ") completes, so keep that number small."),
+      groupStep(sec, ["both arms", "the crossbar", "both end caps", "both lever wires", "the sender"], "Leave the base, slots and red track out of this group so they stay still.")
+    ];
+    return { parts: parts, steps: steps };
+  }
+
+  /** Where the button or lever goes: buttons and simple levers on a wall, a console lever on a desk. */
+  function controlSpot(i, thing) {
+    if (i.controlType !== "lever") return { where: "on the wall beside the " + thing, place: "Where players press it, e.g. on the wall beside the " + thing + "." };
+    if (i.leverStyle === "console") return { where: "on a desk or the floor beside the " + thing, place: "Where players can reach it, e.g. on a desk beside the " + thing + "." };
+    return { where: "on the wall beside the " + thing, place: "Where players pull it, e.g. on the wall beside the " + thing + "." };
+  }
+
   /** The button or lever group a door's receiver listens to, from the form's control inputs. */
   function controlGroup(i, o) {
     return i.controlType === "lever"
-      ? leverGroup({ group: "Lever group", section: "Build the lever", colour: i.colour, seconds: i.buttonS, angle: i.leverAngle, where: o.where, place: o.place })
+      ? leverGroup({ group: "Lever group", section: "Build the lever", colour: i.colour, seconds: i.buttonS, angle: i.leverAngle, style: i.leverStyle, where: o.where, place: o.place })
       : buttonGroup({ group: "Button group", section: "Build the button", colour: i.colour, seconds: i.buttonS, travel: i.buttonTravel, where: o.where, place: o.place });
   }
 
@@ -407,7 +469,12 @@
     if (lever) {
       out.push(badge("unverified", "Town has no lever part. This lever is a button group whose handle tips over instead of pushing in, using the official rotation rule. The guides don't say whether it stays tipped or springs back like a button, so test it in game.", "warn"));
       out.push(badge("official", "Rotating the wire pair rotates the object, pivoting on the centre of wires 1 and 2.", "info", "wiki"));
-      out.push(badge(null, "Building tip: if you add a base plate behind the lever, keep it out of the lever group so only the handle turns.", "info"));
+      if (i.leverStyle === "console") {
+        out.push(badge("community", "The New part tool (" + K.newPart + ") has Cylinder, Ball and Wedge shapes as well as Normal, and " + K.resize + " resizes and " + K.rotate + " rotates.", "info", "paryx-building"));
+        out.push(badge(null, "Building tip: the base, slots and red track stay out of the lever group, so only the handle tips.", "info"));
+      } else {
+        out.push(badge(null, "Building tip: if you add a base plate behind the lever, keep it out of the lever group so only the handle turns.", "info"));
+      }
     } else if (i.buttonTravel === 0) {
       out.push(badge("unverified", "With a button push of 0, wire 1 and wire 2 sit on the same spot. The guides don't say whether a zero move still fires the sender.", "warn"));
     }
@@ -425,10 +492,7 @@
     const name = lever ? "Lever" : "Button";
     const lower = name.toLowerCase();
     const recv = wirePart(o.group, "Receiver", T.RECEIVER, null, "0", i.colour, "Anywhere in the " + o.thing + " group, e.g. on top of the " + o.thing + ".");
-    const g = controlGroup(i, {
-      where: "on the wall beside the " + o.thing,
-      place: (lever ? "Where players pull it" : "Where players press it") + ", e.g. on the wall beside the " + o.thing + "."
-    });
+    const g = controlGroup(i, controlSpot(i, o.thing));
     return {
       name: name,
       recv: recv,
@@ -446,12 +510,14 @@
   }
 
   const controlTypes = [{ v: "button", label: "Button" }, { v: "lever", label: "Lever" }];
+  const leverStyles = [{ v: "console", label: "Console lever" }, { v: "bar", label: "Simple bar" }];
 
   /** Button push, lever angle and timing, shown for whichever control is picked. */
   function controlTuning(cond, nested) {
     const and = (extra) => Object.assign({}, cond, extra);
     return [
       when(num("buttonTravel", "Button push", 0.2, { min: 0, max: 2, step: 0.1, help: "How far the button moves in. 0 = it stays still (not confirmed)." }), and({ controlType: "button" }), nested),
+      when(choice("leverStyle", "Lever style", leverStyles, "console", "Console: a handle on two arms over a slotted base. Simple bar: one upright bar on a wall."), and({ controlType: "lever" }), nested),
       when(num("leverAngle", "Lever tip angle", 45, { unit: "°", min: 1, max: 180, step: 1, integer: true, help: "How far the handle tips over: the rotation on lever wire 2." }), and({ controlType: "lever" }), nested),
       when(secs("buttonS", "Button or lever time", 0.2, "R2 on both of its wires. The sender fires when wire 1's time completes."), cond, nested)
     ];
@@ -675,10 +741,8 @@
 
     const lever = i.controlType === "lever";
     const ctlName = lever ? "Lever" : "Button";
-    const btn = controlGroup(i, {
-      where: o.buttonWhere,
-      place: o.buttonPlace || (lever ? "Where players pull it" : "Where players press it") + ", e.g. on the wall beside the " + o.thingLower + "."
-    });
+    const spot = controlSpot(i, o.thingLower);
+    const btn = controlGroup(i, { where: o.buttonWhere || (lever ? spot.where : null), place: o.buttonPlace || spot.place });
     const steps = prepSteps().concat(door.steps, btn.steps,
       finishSteps("Press " + key(K.interact) + " on the " + ctlName.toLowerCase() + ". The " + o.thingLower + " should " + (rising ? "rise " : "slide ") + fmt(dist) + " studs " + i.direction + " in " + fmt(i.openS) + " s. Pressing E on the " + o.thingLower + " itself does nothing now.", o.save));
     const warnings = controlWarnings(i, "door");
@@ -1279,6 +1343,9 @@
     out.link = def.link || null;
     out.needsStartEnd = def.needsStartEnd !== false;
     out.inputs = inputs;
+    if (inputs.controlType === "lever" && inputs.control !== false && out.diagram) {
+      out.diagram.lever = { style: inputs.leverStyle, angle: inputs.leverAngle, dims: CONSOLE };
+    }
     const seen = {};
     out.steps.forEach((s, n) => {
       s.n = n + 1;

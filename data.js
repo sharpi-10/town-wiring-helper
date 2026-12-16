@@ -34,6 +34,7 @@
       "wiki-commands": { label: "Town Wiki: Commands", url: "https://hapless.studio/wiki/commands", kind: "official" },
       "snqwq": { label: "Unofficial wiring guide (snqwq)", url: "https://gist.github.com/snqwq/5c9938d2c629511e66b69951e9aafe27", kind: "community" },
       "paryx": { label: "Town docs wiring guide (Paryx-games)", url: "https://github.com/Paryx-games/town-docs", kind: "community" },
+      "paryx-building": { label: "Town docs building guide (Paryx-games): part shapes and tools", url: "https://github.com/Paryx-games/town-docs/blob/main/building-and-plots/building-guide.md", kind: "community" },
       "video": { label: "Video: The Basics Of Wiring", url: "https://www.youtube.com/watch?v=A9GtZphoMh8", kind: "community" },
       "community": { label: "Community guides", url: null, kind: "community" },
       "brickcolor": {
@@ -47,7 +48,7 @@
     sourceOrder: [
       "wiki-interactable-door", "wiki-signal-door", "wiki-elevator", "wiki-nested",
       "wiki-type1", "wiki-type3", "wiki-type5", "wiki-type7", "wiki-commands",
-      "snqwq", "paryx", "video", "brickcolor"
+      "snqwq", "paryx", "paryx-building", "video", "brickcolor"
     ],
 
     confidence: {
@@ -97,6 +98,8 @@
       multiSelect: "Shift + click",
       group: "Shift+G",
       ungroup: "Shift+U",
+      resize: "X",
+      rotate: "C",
       interact: "E"
     },
     keybinds: [
@@ -105,7 +108,9 @@
       { keys: "G", does: "Texture tool", confidence: "official", source: "wiki" },
       { keys: "Shift + click", does: "Select several parts", confidence: "official", source: "wiki" },
       { keys: "Shift+G", does: "Group the selected parts", confidence: "official", source: "wiki" },
-      { keys: "Shift+U", does: "Ungroup", confidence: "community", source: "community" }
+      { keys: "Shift+U", does: "Ungroup", confidence: "community", source: "community" },
+      { keys: "X", does: "Resize tool", confidence: "community", source: "paryx-building" },
+      { keys: "C", does: "Rotate tool", confidence: "community", source: "paryx-building" }
     ],
 
     /* ------------------------------------------------------------------ */
@@ -312,6 +317,15 @@
       { name: "Pink", code: 1016, rgb: [255, 102, 204] },
       { name: "Alder", code: 1006, rgb: [180, 128, 255] }
     ],
+    /* Colours for decorative parts that are not channels (the console lever). */
+    /* Same source as the palette: Roblox's BrickColor table.                  */
+    partColours: [
+      { name: "Dark stone grey", code: 199, rgb: [99, 95, 98] },
+      { name: "Light stone grey", code: 208, rgb: [229, 228, 223] },
+      { name: "Really black", code: 1003, rgb: [17, 17, 17] }
+    ],
+    /* New part tool shapes (community building guide). */
+    partShapes: { list: ["Normal", "Truss", "Wedge", "Corner", "Cylinder", "Ball", "Seat", "Vehicle Seat", "Spawn"], confidence: "community", source: "paryx-building" },
     reservedColour: { name: "Medium stone grey", code: 194, rgb: [163, 162, 165], use: "every start (type 1) and end (type 2) wire part" },
     colourReminder: "Check that each colour name matches the colour in Town's paint tool. The swatches here are previews.",
 

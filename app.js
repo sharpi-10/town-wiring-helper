@@ -70,6 +70,8 @@
     rise: '<path d="M3 21V3h18v18"/><rect x="7" y="5.5" width="10" height="7"/><path d="M12 20v-4.5M9.8 17.6 12 15.4l2.2 2.2"/>',
     swing: '<path d="M4 3h16v18H4z"/><path d="M4 3l8 3v15H4z"/><circle cx="10" cy="13" r=".9"/>',
     button: '<rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/><circle cx="12" cy="12" r="3.5"/>',
+    console: '<path d="M3 20l2.5-5h13L21 20z"/><path d="M11 15l4-8"/><circle cx="15.8" cy="5.6" r="2"/>',
+    bar: '<path d="M5 3v18"/><path d="M5 16h3"/><path d="M8 16l6-9"/><circle cx="15" cy="5.4" r="2"/>',
     lever: '<path d="M4 20h16"/><path d="M7.5 20v-1.5a4.5 4.5 0 0 1 9 0V20"/><path d="M12 15.5l5-10"/><circle cx="17.6" cy="4.4" r="2"/>',
     plate: '<path d="M2.5 18l4-3.5h11l4 3.5h-19z"/><path d="M12 3.5v7M9.3 8 12 10.7 14.7 8"/>',
     target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',
@@ -934,6 +936,7 @@
       '<div class="card-title" style="margin-bottom:0">' + icon(hasMotion ? "play" : "spark") + "<h3>" + (hasMotion ? "How it moves" : "Signal path") + '</h3><span class="spacer"></span>' +
       (hasMotion ? '<button type="button" class="btn btn--sm btn--ghost no-print" data-act="replay">' + icon("refresh") + "Replay</button>" : "") + "</div>" +
       (hasMotion ? '<div class="diagram__stage" data-stage="motion"><span class="diagram__cap">' + cap + "</span></div>" : "") +
+      (d.lever ? '<div class="diagram__stage" data-stage="lever"><span class="diagram__cap">' + (d.lever.style === "console" ? "Your console lever" : "Your lever, from the side") + "</span></div>" : "") +
       (d.flow ? '<div class="diagram__stage" data-stage="flow"><span class="diagram__cap">' + (hasMotion ? "Signal path" : "") + "</span></div>" : "") +
       "</section>";
   }
@@ -952,10 +955,130 @@
       motion.innerHTML = cap + svg;
       animateMotion(motion, d);
     }
+    const lev = $('[data-stage="lever"]', el);
+    if (lev && d.lever) {
+      const cap = $(".diagram__cap", lev).outerHTML;
+      lev.innerHTML = cap + (d.lever.style === "console" ? consoleLeverSVG(d.lever) : barLeverSVG(d.lever));
+      animateLever(lev, d);
+    }
     if (flow) {
       const cap = $(".diagram__cap", flow).outerHTML;
       flow.innerHTML = cap + flowSVG(d.flow);
     }
+  }
+
+  /** The lever throws just before the door moves, and throws back just before it returns. */
+  function animateLever(stage, d) {
+    if (reduceMotion() || typeof Element.prototype.animate !== "function") return;
+    const t = cycle(d.openS || d.seconds, d.closeS || d.seconds);
+    const k = Math.min(0.45 / t.T, t.a * 0.8);
+    const ease = "cubic-bezier(.55,0,.25,1)";
+    $$("[data-lever]", stage).forEach((g) => {
+      const from = g.getAttribute("data-from");
+      const to = g.getAttribute("data-lever");
+      g.style.transformBox = "view-box";
+      g.style.transformOrigin = g.getAttribute("data-origin");
+      g.animate([
+        { transform: from, offset: 0 },
+        { transform: from, offset: t.a - k, easing: ease },
+        { transform: to, offset: t.a },
+        { transform: to, offset: t.c - k, easing: ease },
+        { transform: from, offset: t.c },
+        { transform: from, offset: 1 }
+      ], { duration: t.T * 1000, iterations: Infinity });
+    });
+  }
+
+  const brick = (name) => (L.colourInfo(name) || { rgb: [128, 128, 128] }).rgb;
+  /** Lighter (f > 0) or darker (f < 0) shade of an rgb triple, for the lit and shadowed faces. */
+  const shade = (rgb, f) => "rgb(" + rgb.map((v) => Math.round(f >= 0 ? v + (255 - v) * f : v * (1 + f))).join(",") + ")";
+
+  /* Console lever: seen from the front-left and a little above. x runs front to back,  */
+  /* y is up, z runs left to right along the crossbar (the axis the handle tips on).    */
+  function consoleLeverSVG(lv) {
+    const C = lv.dims;
+    const ang = clamp(Number(lv.angle) || 45, 1, 180);
+    const VW = 440, VH = 210, s = 34, cx = 205, gy = 138, DX = 0.5, DY = -0.36;
+    const P = (x, y, z) => [cx + (x + z * DX) * s, gy - y * s + z * DY * s];
+    const pts = (list) => list.map((q) => { const p = P(q[0], q[1], q[2]); return r1(p[0]) + "," + r1(p[1]); }).join(" ");
+    const poly = (list, fill) => '<polygon points="' + pts(list) + '" style="fill:' + fill + ';stroke:rgba(0,0,0,.35);stroke-width:1;stroke-linejoin:round"/>';
+    const dark = brick("Dark stone grey"), light = brick("Light stone grey"), red = brick("Really red"), black = brick("Really black");
+    const L2 = C.base[2] / 2, W2 = C.base[0] / 2, H = C.base[1], sl = 0.5;
+    const A = C.arm[1], bar = C.bar[0] / 2, gap = C.slotGap;
+
+    let g = "";
+    const sh = P(0, 0, 0);
+    g += '<ellipse cx="' + r1(sh[0] + 6) + '" cy="' + r1(sh[1] + 4) + '" rx="' + r1((L2 + 1.2) * s) + '" ry="' + r1(1.25 * s) + '" style="fill:rgba(0,0,0,.22)"/>';
+    // Base with sloped sides (the optional wedges), then the slots and red track on top
+    g += poly([[-L2, H, -W2], [L2, H, -W2], [L2 + sl, 0, -W2 - sl], [-L2 - sl, 0, -W2 - sl]], shade(dark, -0.05));
+    g += poly([[L2, H, -W2], [L2, H, W2], [L2 + sl, 0, W2 + sl], [L2 + sl, 0, -W2 - sl]], shade(dark, -0.38));
+    g += poly([[-L2, H, -W2], [L2, H, -W2], [L2, H, W2], [-L2, H, W2]], shade(dark, 0.14));
+    const z1 = -W2 - sl * 0.4, z2 = -W2 - sl * 0.72;
+    g += poly([[-L2 + 0.6, 0.6, z1], [L2 - 0.6, 0.6, z1], [L2 - 0.45, 0.28, z2], [-L2 + 0.45, 0.28, z2]], shade(light, -0.42));
+    const sx = C.slot[2] / 2, sw = C.slot[0] / 2, tx = C.track[2] / 2, tw = C.track[0] / 2;
+    g += poly([[-tx, H, -tw], [tx, H, -tw], [tx, H, tw], [-tx, H, tw]], shade(red, -0.12));
+    [gap, -gap].forEach((zc) => { g += poly([[-sx, H, zc - sw], [sx, H, zc - sw], [sx, H, zc + sw], [-sx, H, zc + sw]], shade(black, 0.08)); });
+
+    // Handle: arms turn on the pivot; the crossbar and caps travel round it without turning
+    const piv = (z) => P(0, H, z);
+    const top = (z) => P(0, H + A, z);
+    const Lpx = A * s;
+    const orbit = (deg) => "rotate(" + deg + "deg) translate(0px, " + -Lpx + "px) rotate(" + -deg + "deg) translate(0px, " + Lpx + "px)";
+    const near = piv(-gap);
+    const origin = r1(near[0]) + "px " + r1(near[1]) + "px";
+    const arm = (z) => {
+      const a = piv(z), b = top(z);
+      return '<g data-lever="rotate(' + ang + 'deg)" data-from="rotate(0deg)" data-origin="' + r1(a[0]) + "px " + r1(a[1]) + 'px">' +
+        '<line x1="' + r1(a[0]) + '" y1="' + r1(a[1]) + '" x2="' + r1(b[0]) + '" y2="' + r1(b[1]) + '" style="stroke:rgba(0,0,0,.4);stroke-width:' + r1(C.arm[0] * s + 2) + ';stroke-linecap:round"/>' +
+        '<line x1="' + r1(a[0]) + '" y1="' + r1(a[1]) + '" x2="' + r1(b[0]) + '" y2="' + r1(b[1]) + '" style="stroke:' + shade(dark, 0.18) + ";stroke-width:" + r1(C.arm[0] * s) + ';stroke-linecap:round"/></g>';
+    };
+    const cap = (z) => {
+      const c = top(z), r = (C.cap / 2) * s;
+      return '<circle cx="' + r1(c[0]) + '" cy="' + r1(c[1]) + '" r="' + r1(r) + '" style="fill:' + shade(red, -0.08) + ';stroke:rgba(0,0,0,.4);stroke-width:1"/>' +
+        '<circle cx="' + r1(c[0] - r * 0.32) + '" cy="' + r1(c[1] - r * 0.34) + '" r="' + r1(r * 0.3) + '" style="fill:rgba(255,255,255,.55)"/>';
+    };
+    const moving = (inner) => '<g data-lever="' + orbit(ang) + '" data-from="' + orbit(0) + '" data-origin="' + origin + '">' + inner + "</g>";
+    const b1 = top(-bar), b2 = top(bar);
+    const crossbar =
+      '<line x1="' + r1(b1[0]) + '" y1="' + r1(b1[1]) + '" x2="' + r1(b2[0]) + '" y2="' + r1(b2[1]) + '" style="stroke:rgba(0,0,0,.45);stroke-width:' + r1(C.bar[1] * s + 2) + ';stroke-linecap:round"/>' +
+      '<line x1="' + r1(b1[0]) + '" y1="' + r1(b1[1]) + '" x2="' + r1(b2[0]) + '" y2="' + r1(b2[1]) + '" style="stroke:' + shade(light, -0.12) + ";stroke-width:" + r1(C.bar[1] * s) + ';stroke-linecap:round"/>' +
+      '<line x1="' + r1(b1[0]) + '" y1="' + r1(b1[1] - C.bar[1] * s * 0.22) + '" x2="' + r1(b2[0]) + '" y2="' + r1(b2[1] - C.bar[1] * s * 0.22) + '" style="stroke:rgba(255,255,255,.6);stroke-width:' + r1(C.bar[1] * s * 0.18) + ';stroke-linecap:round"/>';
+
+    // The throw angle sits in the corner: guides drawn on the handle hide it behind the depth
+    const nTop = top(-gap);
+    const guide = '<text class="dg-label dg-label--accent" x="' + (VW - 18) + '" y="26" text-anchor="end">Tips ' + ang + "\u00b0 back</text>" +
+      '<text class="dg-label" x="' + (VW - 18) + '" y="42" text-anchor="end">along the slots</text>';
+
+    const labels =
+      '<circle class="dg-hinge" cx="' + r1(near[0]) + '" cy="' + r1(near[1]) + '" r="4"/>' +
+      '<text class="dg-label" x="' + r1(nTop[0] - 22) + '" y="' + r1(nTop[1] - 2) + '" text-anchor="end">Pivot: both lever wires</text>' +
+      '<path class="dg-arc" d="M' + r1(nTop[0] - 18) + " " + r1(nTop[1] + 4) + " L" + r1(near[0] - 6) + " " + r1(near[1] - 5) + '"/>' +
+      '<text class="dg-label" x="' + r1(P(-L2 - sl, 0, -W2 - sl)[0]) + '" y="' + r1(P(0, 0, -W2 - sl)[1] + 20) + '">Front</text>' +
+      '<text class="dg-label" x="' + r1(P(L2 + sl, 0, -W2 - sl)[0]) + '" y="' + r1(P(0, 0, -W2 - sl)[1] + 20) + '" text-anchor="end">Back</text>';
+
+    return '<svg viewBox="0 0 ' + VW + " " + VH + '" role="img" aria-label="' + esc("Console lever: a dark grey base with two black slots and a red track. The handle, a grey crossbar with red end caps on two arms, tips " + ang + " degrees back along the slots on its pivot.") + '">' +
+      g + guide + arm(gap) + moving(crossbar + cap(bar)) + arm(-gap) + moving(cap(-bar)) + labels + "</svg>";
+  }
+
+  /* Simple bar lever on a wall, seen from the side: it tips away from the wall, towards you. */
+  function barLeverSVG(lv) {
+    const ang = clamp(Number(lv.angle) || 45, 1, 180);
+    const VW = 440, VH = 200, s = 34, wx = 170, py = 150;
+    const dark = brick("Dark stone grey"), red = brick("Really red");
+    const px = wx + 12, Lpx = 2 * s, rad = (ang * Math.PI) / 180, R = Lpx * 0.6;
+    let g = '<rect class="dg-wall" x="' + (wx - 46) + '" y="20" width="46" height="170" rx="4"/>' +
+      '<text class="dg-label" x="' + (wx - 23) + '" y="16" text-anchor="middle">Wall</text>' +
+      '<rect x="' + wx + '" y="' + (py - 10) + '" width="8" height="20" rx="2" style="fill:' + shade(dark, -0.2) + '"/>';
+    const gx = px + Lpx * Math.sin(rad), gyy = py - Lpx * Math.cos(rad);
+    g += '<line class="dg-arc" x1="' + px + '" y1="' + py + '" x2="' + r1(gx) + '" y2="' + r1(gyy) + '"/>' +
+      '<path class="dg-arc" d="M' + px + " " + r1(py - R) + " A" + r1(R) + " " + r1(R) + " 0 " + (ang > 180 ? 1 : 0) + " 1 " + r1(px + R * Math.sin(rad)) + " " + r1(py - R * Math.cos(rad)) + '"/>' +
+      '<text class="dg-label dg-label--accent" x="' + r1(px + (R + 14) * Math.sin(rad / 2)) + '" y="' + r1(py - (R + 14) * Math.cos(rad / 2) + 4) + '" text-anchor="middle">' + ang + "°</text>";
+    g += '<g data-lever="rotate(' + ang + 'deg)" data-from="rotate(0deg)" data-origin="' + px + "px " + py + 'px">' +
+      '<line x1="' + px + '" y1="' + py + '" x2="' + px + '" y2="' + (py - Lpx) + '" style="stroke:' + shade(dark, 0.2) + ";stroke-width:" + r1(0.4 * s) + ';stroke-linecap:round"/>' +
+      '<circle cx="' + px + '" cy="' + (py - Lpx) + '" r="' + r1(0.32 * s) + '" style="fill:' + shade(red, -0.08) + '"/></g>';
+    g += '<circle class="dg-hinge" cx="' + px + '" cy="' + py + '" r="4"/>' +
+      '<text class="dg-label" x="' + (px + 14) + '" y="' + (py + 22) + '">Pivot: both lever wires</text>';
+    return '<svg viewBox="0 0 ' + VW + " " + VH + '" role="img" aria-label="' + esc("Side view: the lever bar tips " + ang + " degrees away from the wall on its pivot.") + '">' + g + "</svg>";
   }
 
   /** Shared timeline: hold, go (openS), hold, return (closeS), hold. */

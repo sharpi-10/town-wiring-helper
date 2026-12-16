@@ -47,7 +47,7 @@
 
     var GREY = D.reservedColour.name;
     var VARIANTS = {
-      "sliding-door": [{}, { direction: "right", width: 8 }, { width: 4.5, openS: 0.5 }, { control: true }, { control: true, controlType: "lever", leverAngle: 60 }],
+      "sliding-door": [{}, { direction: "right", width: 8 }, { width: 4.5, openS: 0.5 }, { control: true }, { control: true, controlType: "lever", leverAngle: 60 }, { control: true, controlType: "lever", leverStyle: "bar" }],
       "rising-door": [{}, { height: 9, rise: "", headroom: 13 }, { rise: 3 }, { control: true, controlType: "lever" }],
       "swinging-door": [{}, { hinge: "right", angle: 120 }, { control: true }, { control: true, controlType: "lever" }],
       "button-door": [{}, { direction: "up" }, { buttonTravel: 0 }, { distance: 3 }, { controlType: "lever" }],
@@ -272,8 +272,53 @@
     test("A lever replaces the button on a button door", function () {
       var r = L.buildRecipe("button-door", { controlType: "lever" });
       assert(!r.parts.some(function (p) { return p.name === "Button"; }), "still has a Button part");
-      assert(r.parts.some(function (p) { return p.name === "Lever handle"; }), "no lever handle");
+      assert(r.parts.some(function (p) { return p.name === "Crossbar (Cylinder)"; }), "no console lever crossbar");
       eq(byR1(r, 3).length, 1, "one sender");
+      var bar = L.buildRecipe("button-door", { controlType: "lever", leverStyle: "bar" });
+      assert(bar.parts.some(function (p) { return p.name === "Lever handle"; }), "simple bar style has no lever handle");
+    });
+    test("Console lever is the default style, with the parts from the picture", function () {
+      eq(L.defaultInputs("sliding-door").leverStyle, "console");
+      var r = L.buildRecipe("sliding-door", { control: true, controlType: "lever" });
+      ["Base", "Left slot", "Right slot", "Red track", "Left arm", "Right arm", "Crossbar (Cylinder)", "Left cap (Ball)", "Right cap (Ball)"].forEach(function (n) {
+        assert(r.parts.some(function (p) { return p.name === n; }), "missing " + n);
+      });
+      var caps = r.parts.filter(function (p) { return / cap \(Ball\)$/.test(p.name); });
+      caps.forEach(function (p) { eq(p.colour, "Really red", p.name); });
+    });
+    test("Console lever: the base stays still, outside the wired group", function () {
+      var r = L.buildRecipe("sliding-door", { control: true, controlType: "lever" });
+      var base = r.parts.filter(function (p) { return p.group === "Lever base (stays still)"; });
+      eq(base.length, 4, "base parts");
+      base.forEach(function (p) { eq(p.r1, null, p.name + " should not be a wire"); });
+      var lever = r.parts.filter(function (p) { return p.group === "Lever group"; });
+      [1, 2, 3].forEach(function (n) { assert(lever.some(function (p) { return p.r1 === n; }), "lever group has no R1 " + n); });
+      assert(r.steps.some(function (s) { return /Leave the base, slots and red track out of this group/.test(s.text); }), "no 'leave the base out' step");
+    });
+    test("Console lever colours are real BrickColor names with swatches", function () {
+      var r = L.buildRecipe("sliding-door", { control: true, controlType: "lever" });
+      r.parts.forEach(function (p) {
+        if (p.colour === "Your choice") return;
+        var c = L.colourInfo(p.colour);
+        assert(c && c.code, p.name + ": " + p.colour + " has no BrickColor entry");
+      });
+      assert(L.paletteNames().indexOf("Dark stone grey") === -1, "a part colour leaked into the channel palette");
+    });
+    test("The diagram draws the lever only when a lever is in use", function () {
+      var on = L.buildRecipe("sliding-door", { control: true, controlType: "lever", leverAngle: 30 }).diagram.lever;
+      assert(on && on.style === "console" && on.angle === 30, "lever drawing missing or wrong: " + JSON.stringify(on));
+      eq(L.buildRecipe("sliding-door", { control: true, controlType: "lever", leverStyle: "bar" }).diagram.lever.style, "bar");
+      eq(L.buildRecipe("sliding-door", { control: true }).diagram.lever, undefined, "button");
+      eq(L.buildRecipe("sliding-door", { controlType: "lever" }).diagram.lever, undefined, "unticked");
+      eq(L.buildRecipe("vault-door", { controlType: "lever" }).diagram.lever.style, "console", "vault door");
+    });
+    test("Resize X and Rotate C are listed as community keybinds with a source", function () {
+      ["X", "C"].forEach(function (k) {
+        var kb = D.keybinds.filter(function (b) { return b.keys === k; })[0];
+        assert(kb, "no keybind " + k);
+        eq(kb.confidence, "community", k + " confidence");
+        assert(D.sources[kb.source] && D.sourceOrder.indexOf(kb.source) !== -1, k + " source missing");
+      });
     });
     test("The button door's default text is unchanged (saved ticks still match)", function () {
       var r = L.buildRecipe("button-door", {});
