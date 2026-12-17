@@ -72,6 +72,7 @@
     button: '<rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/><circle cx="12" cy="12" r="3.5"/>',
     console: '<path d="M3 20l2.5-5h13L21 20z"/><path d="M11 15l4-8"/><circle cx="15.8" cy="5.6" r="2"/>',
     bar: '<path d="M5 3v18"/><path d="M5 16h3"/><path d="M8 16l6-9"/><circle cx="15" cy="5.4" r="2"/>',
+    keypad: '<rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M8 6.5h8"/><circle cx="9" cy="11" r=".9"/><circle cx="12" cy="11" r=".9"/><circle cx="15" cy="11" r=".9"/><circle cx="9" cy="14.5" r=".9"/><circle cx="12" cy="14.5" r=".9"/><circle cx="15" cy="14.5" r=".9"/><circle cx="12" cy="18" r=".9"/>',
     lever: '<path d="M4 20h16"/><path d="M7.5 20v-1.5a4.5 4.5 0 0 1 9 0V20"/><path d="M12 15.5l5-10"/><circle cx="17.6" cy="4.4" r="2"/>',
     plate: '<path d="M2.5 18l4-3.5h11l4 3.5h-19z"/><path d="M12 3.5v7M9.3 8 12 10.7 14.7 8"/>',
     target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',
@@ -937,6 +938,7 @@
       (hasMotion ? '<button type="button" class="btn btn--sm btn--ghost no-print" data-act="replay">' + icon("refresh") + "Replay</button>" : "") + "</div>" +
       (hasMotion ? '<div class="diagram__stage" data-stage="motion"><span class="diagram__cap">' + cap + "</span></div>" : "") +
       (d.lever ? '<div class="diagram__stage" data-stage="lever"><span class="diagram__cap">' + (d.lever.style === "console" ? "Your console lever" : "Your lever, from the side") + "</span></div>" : "") +
+      (d.keypad ? '<div class="diagram__stage" data-stage="keypad"><span class="diagram__cap">Your keypad</span></div>' : "") +
       (d.flow ? '<div class="diagram__stage" data-stage="flow"><span class="diagram__cap">' + (hasMotion ? "Signal path" : "") + "</span></div>" : "") +
       "</section>";
   }
@@ -961,13 +963,20 @@
       lev.innerHTML = cap + (d.lever.style === "console" ? consoleLeverSVG(d.lever) : barLeverSVG(d.lever));
       animateLever(lev, d);
     }
+    const kp = $('[data-stage="keypad"]', el);
+    if (kp && d.keypad) {
+      const cap = $(".diagram__cap", kp).outerHTML;
+      kp.innerHTML = cap + keypadSVG(d.keypad);
+      animateLever(kp, d);
+    }
     if (flow) {
       const cap = $(".diagram__cap", flow).outerHTML;
       flow.innerHTML = cap + flowSVG(d.flow);
     }
   }
 
-  /** The lever throws just before the door moves, and throws back just before it returns. */
+  /** The lever (or real key) goes just before the door moves, and comes back just before it returns. */
+  /* data-prop picks what changes: transform (default) or opacity, for the key's glow. */
   function animateLever(stage, d) {
     if (reduceMotion() || typeof Element.prototype.animate !== "function") return;
     const t = cycle(d.openS || d.seconds, d.closeS || d.seconds);
@@ -976,15 +985,15 @@
     $$("[data-lever]", stage).forEach((g) => {
       const from = g.getAttribute("data-from");
       const to = g.getAttribute("data-lever");
-      g.style.transformBox = "view-box";
-      g.style.transformOrigin = g.getAttribute("data-origin");
+      const prop = g.getAttribute("data-prop") || "transform";
+      if (prop === "transform") {
+        g.style.transformBox = "view-box";
+        g.style.transformOrigin = g.getAttribute("data-origin");
+      }
+      const kf = (v, offset, easing) => Object.assign({ [prop]: v, offset: offset }, easing ? { easing: easing } : {});
       g.animate([
-        { transform: from, offset: 0 },
-        { transform: from, offset: t.a - k, easing: ease },
-        { transform: to, offset: t.a },
-        { transform: to, offset: t.c - k, easing: ease },
-        { transform: from, offset: t.c },
-        { transform: from, offset: 1 }
+        kf(from, 0), kf(from, t.a - k, ease), kf(to, t.a),
+        kf(to, t.c - k, ease), kf(from, t.c), kf(from, 1)
       ], { duration: t.T * 1000, iterations: Infinity });
     });
   }
@@ -1079,6 +1088,61 @@
     g += '<circle class="dg-hinge" cx="' + px + '" cy="' + py + '" r="4"/>' +
       '<text class="dg-label" x="' + (px + 14) + '" y="' + (py + 22) + '">Pivot: both lever wires</text>';
     return '<svg viewBox="0 0 ' + VW + " " + VH + '" role="img" aria-label="' + esc("Side view: the lever bar tips " + ang + " degrees away from the wall on its pivot.") + '">' + g + "</svg>";
+  }
+
+  /* Keypad, seen from the front: a dark panel, a black screen strip and a 3 by 4 grid of keys. */
+  /* The numbers are for reading the picture: in Town the keys are plain, unmarked parts.      */
+  function keypadSVG(kp) {
+    const P = kp.dims;
+    const VW = 440, VH = 250, s = 48;
+    const pw = P.panel[0] * s, ph = P.panel[1] * s, m = 0.25 * s;
+    const x0 = 84, y0 = VH - ph - 18; // room above for the stage caption
+    const ks = P.key[0] * s, kg = P.gap * s, step = ks + kg;
+    const gx = x0 + (pw - (3 * ks + 2 * kg)) / 2;
+    const sw = P.screen[0] * s, sh = P.screen[1] * s, sy = y0 + m;
+    const ky = sy + sh + m;
+    const dark = brick("Dark stone grey"), light = brick("Light stone grey"), black = brick("Really black");
+    let row = 0, col = 0;
+    kp.rows.forEach((r, ri) => { const ci = r.indexOf(kp.key); if (ci >= 0) { row = ri; col = ci; } });
+    const cx = (c) => gx + c * step + ks / 2, cy = (r) => ky + r * step + ks / 2;
+    const push = clamp(Number(kp.push) || 0, 0, 0.5);
+
+    let g = '<rect x="' + r1(x0 + 5) + '" y="' + r1(y0 + 6) + '" width="' + r1(pw) + '" height="' + r1(ph) + '" rx="7" style="fill:rgba(0,0,0,.28)"/>' +
+      '<rect x="' + r1(x0) + '" y="' + r1(y0) + '" width="' + r1(pw) + '" height="' + r1(ph) + '" rx="7" style="fill:' + shade(dark, 0.04) + ";stroke:" + shade(dark, -0.4) + ';stroke-width:1.2"/>' +
+      '<rect x="' + r1(x0 + 3) + '" y="' + r1(y0 + 3) + '" width="' + r1(pw - 6) + '" height="3" rx="1.5" style="fill:rgba(255,255,255,.12)"/>' +
+      '<rect x="' + r1(x0 + (pw - sw) / 2) + '" y="' + r1(sy) + '" width="' + r1(sw) + '" height="' + r1(sh) + '" rx="3" style="fill:' + shade(black, 0.06) + '"/>' +
+      '<rect x="' + r1(x0 + (pw - sw) / 2 + 4) + '" y="' + r1(sy + 3) + '" width="' + r1(sw * 0.4) + '" height="2" rx="1" style="fill:rgba(255,255,255,.14)"/>';
+
+    const keyFace = (r, c, label) => {
+      const x = gx + c * step, y = ky + r * step;
+      return '<rect x="' + r1(x) + '" y="' + r1(y + 2.5) + '" width="' + r1(ks) + '" height="' + r1(ks) + '" rx="4" style="fill:' + shade(light, -0.5) + '"/>' +
+        '<rect x="' + r1(x) + '" y="' + r1(y) + '" width="' + r1(ks) + '" height="' + r1(ks) + '" rx="4" style="fill:' + shade(light, -0.04) + '"/>' +
+        '<text class="kp-num" x="' + r1(x + ks / 2) + '" y="' + r1(y + ks / 2) + '">' + esc(label) + "</text>";
+    };
+    kp.rows.forEach((r, ri) => r.forEach((k, ci) => { if (ri !== row || ci !== col) g += keyFace(ri, ci, k); }));
+
+    // The real key: same look as the others, pushed in when it fires. The rings are only for this picture.
+    const kx = cx(col), kyc = cy(row);
+    const sq = (pad, cls, extra) => '<rect class="' + cls + '" x="' + r1(kx - ks / 2 - pad) + '" y="' + r1(kyc - ks / 2 - pad) + '" width="' + r1(ks + 2 * pad) + '" height="' + r1(ks + 2 * pad) + '" rx="' + r1(4 + pad) + '"' + (extra || "") + "/>";
+    const dip = r1(1.5 + push * 6);
+    g += sq(7, "kp-pulse", ' data-prop="opacity" data-from="0" data-lever="0.9"') +
+      '<g data-lever="translate(0px, ' + dip + 'px) scale(0.92)" data-from="translate(0px, 0px) scale(1)" data-origin="' + r1(kx) + "px " + r1(kyc) + 'px">' +
+      keyFace(row, col, kp.key) + "</g>" + sq(4, "kp-ring");
+
+    // Labels on the right, each level with what it names; the "other keys" label avoids the real key's row
+    const lx = x0 + pw + 34, edge = x0 + pw + 4;
+    const lead = (y, accent) => '<path class="' + (accent ? "kp-lead kp-lead--accent" : "kp-lead") + '" d="M' + r1(edge) + " " + r1(y) + " L" + r1(lx - 6) + " " + r1(y) + '"/>';
+    const otherRow = row <= 1 ? 3 : 1;
+    const named = kp.key === "*" || kp.key === "#" ? "the " + kp.key + " key" : "key " + kp.key;
+    g += lead(sy + sh / 2) +
+      '<text class="dg-label" x="' + r1(lx) + '" y="' + r1(sy + sh / 2 + 4) + '">Panel and screen: stay still</text>' +
+      lead(kyc, true) +
+      '<text class="dg-label dg-label--accent" x="' + r1(lx) + '" y="' + r1(kyc - 2) + '">Real key: ' + esc(kp.key) + "</text>" +
+      '<text class="dg-label" x="' + r1(lx) + '" y="' + r1(kyc + 12) + '">Wired: 2 wires and a sender</text>' +
+      lead(cy(otherRow)) +
+      '<text class="dg-label" x="' + r1(lx) + '" y="' + r1(cy(otherRow) + 4) + '">Other keys: plain parts</text>';
+
+    return '<svg viewBox="0 0 ' + VW + " " + VH + '" role="img" aria-label="' + esc("Keypad from the front: a dark grey panel with a black screen strip and 12 light grey keys in a 3 by 4 grid. Only " + named + " is wired, and it pushes in to open the door. The other keys are plain parts.") + '">' + g + "</svg>";
   }
 
   /** Shared timeline: hold, go (openS), hold, return (closeS), hold. */

@@ -57,7 +57,7 @@
       "lift-with-doors": [{}, { easing: true, forceR2: "2" }],
       "lockdown-shutters": [{}, { extraButton: true }, { shutters: [{ name: "A", distance: 3, direction: "up" }] }],
       "camera-monitor": [{}, { pairs: [{ name: "X", colour: "Gold" }] }],
-      "vault-door": [{}, { direction: "right" }, { controlType: "lever" }],
+      "vault-door": [{}, { direction: "right" }, { controlType: "lever" }, { controlType: "keypad" }, { controlType: "keypad", secretKey: "#", keyPush: 0, direction: "up" }],
       "secret-hatch": [{}, { direction: "left", distance: 3 }, { control: true, controlType: "lever" }]
     };
     function eachRecipe(fn) {
@@ -222,13 +222,15 @@
         eq(L.defaultInputs(id).control, false, id + " default");
       });
     });
-    test("Button and vault doors offer a Button or Lever choice", function () {
+    test("Button and vault doors offer a Button or Lever choice; only the vault door adds Keypad", function () {
+      var want = { "button-door": "button,lever", "vault-door": "button,lever,keypad" };
       ALWAYS_CONTROLLED.forEach(function (id) {
         var f = fieldOf(id, "controlType");
         assert(f && f.type === "choice", id + " has no choice");
-        eq(f.options.map(function (o) { return o.v; }).join(","), "button,lever", id + " options");
+        eq(f.options.map(function (o) { return o.v; }).join(","), want[id], id + " options");
         eq(L.defaultInputs(id).controlType, "button", id + " default");
       });
+      assert(!fieldOf("button-door", "secretKey"), "the button door should have no secret key field");
     });
     test("Unticked: no receiver or sender, and the test is pressing E on the door", function () {
       PRESS_E_DOORS.forEach(function (id) {
@@ -311,6 +313,61 @@
       eq(L.buildRecipe("sliding-door", { control: true }).diagram.lever, undefined, "button");
       eq(L.buildRecipe("sliding-door", { controlType: "lever" }).diagram.lever, undefined, "unticked");
       eq(L.buildRecipe("vault-door", { controlType: "lever" }).diagram.lever.style, "console", "vault door");
+    });
+    test("Keypad: one real key in a wired group, 11 plain keys, and the panel stays still", function () {
+      var r = L.buildRecipe("vault-door", { controlType: "keypad", secretKey: "4", colour: "Gold" });
+      var panel = r.parts.filter(function (p) { return p.group === "Keypad panel (stays still)"; });
+      eq(panel.length, 3, "panel parts");
+      panel.forEach(function (p) { eq(p.r1, null, p.name + " should not be a wire"); });
+      assert(panel.some(function (p) { return p.name === "Other 11 keys"; }), "no row for the other 11 keys");
+      var key = r.parts.filter(function (p) { return p.group === "Keypad key group"; });
+      assert(key.some(function (p) { return p.name === "Key 4 (the real key)"; }), "no real key part");
+      [1, 2, 3].forEach(function (n) { eq(key.filter(function (p) { return p.r1 === n; }).length, 1, "key group R1 " + n); });
+      eq(byR1(r, 3)[0].colour, "Gold", "sender colour");
+      eq(byR1(r, 4)[0].colour, "Gold", "receiver colour");
+      eq(byR1(r, 4)[0].group, "Vault door group", "receiver group");
+      key.filter(function (p) { return p.r1 === 1 || p.r1 === 2; }).forEach(function (p) {
+        eq(p.partTransparency, D.wire.buttonWirePartTransparency, p.name + " part transparency");
+      });
+      assert(r.steps.some(function (s) { return /Leave the panel, screen strip and other keys out of this group/.test(s.text); }), "no 'leave the panel out' step");
+      assert(r.steps.some(function (s) { return s.text.indexOf("on key 4 on the keypad. The vault door should slide 6 studs left in 2 s.") !== -1; }), "test step should press E on key 4");
+      eq(r.diagram.flow.nodes[0].label, "Keypad", "signal path");
+    });
+    test("Keypad: the secret key's place in the grid is named, like a phone keypad", function () {
+      var want = { "1": "top row, left", "5": "second row, middle", "9": "third row, right", "0": "bottom row, middle", "#": "bottom row, right" };
+      Object.keys(want).forEach(function (k) {
+        var r = L.buildRecipe("vault-door", { controlType: "keypad", secretKey: k });
+        var v = r.values.filter(function (x) { return x.key === "secret"; })[0];
+        eq(v && v.value, k + " (" + want[k] + ")", "key " + k);
+      });
+      var hash = L.buildRecipe("vault-door", { controlType: "keypad", secretKey: "#" });
+      assert(hash.parts.some(function (p) { return p.name === "The # key (the real key)"; }), "the # key part name");
+      eq(L.normaliseInputs("vault-door", { secretKey: "X" }).secretKey, "7", "a key that isn't on the pad falls back to the default");
+    });
+    test("Keypad is marked not confirmed, and says anyone who presses the real key gets in", function () {
+      var r = L.buildRecipe("vault-door", { controlType: "keypad" });
+      assert(r.warnings.some(function (w) { return w.confidence === "unverified" && /keypad or code lock/.test(w.text) && /anyone who presses it gets in/.test(w.text); }), "no unverified keypad warning");
+      assert(r.warnings.some(function (w) { return w.confidence === "unverified" && /give away the real key/.test(w.text); }), "no hint warning");
+      var zero = L.buildRecipe("vault-door", { controlType: "keypad", keyPush: 0 });
+      assert(zero.warnings.some(function (w) { return w.confidence === "unverified" && /key push of 0/.test(w.text); }), "no zero push warning");
+      assert(!r.warnings.some(function (w) { return /key push of 0/.test(w.text); }), "zero push warning shown for 0.1");
+    });
+    test("Keypad colours are real BrickColor names, and the keypad is drawn only when picked", function () {
+      var r = L.buildRecipe("vault-door", { controlType: "keypad", secretKey: "8", keyPush: 0.2 });
+      r.parts.forEach(function (p) {
+        if (p.colour === "Your choice") return;
+        assert(L.colourInfo(p.colour), p.name + ": " + p.colour + " has no BrickColor entry");
+      });
+      var kp = r.diagram.keypad;
+      assert(kp && kp.key === "8" && kp.push === 0.2 && kp.rows.length === 4, "keypad drawing missing or wrong: " + JSON.stringify(kp));
+      eq(L.buildRecipe("vault-door", {}).diagram.keypad, undefined, "button");
+      eq(L.buildRecipe("vault-door", { controlType: "lever" }).diagram.keypad, undefined, "lever");
+      eq(L.buildRecipe("button-door", { controlType: "keypad" }).diagram.keypad, undefined, "button door can't pick a keypad");
+    });
+    test("The vault door's default text is unchanged (saved ticks still match)", function () {
+      var r = L.buildRecipe("vault-door", {});
+      assert(r.steps.some(function (s) { return s.text.indexOf("on the button. The vault door should slide 6 studs left in 2 s. Pressing E on the vault door itself does nothing now.") !== -1; }), "test step changed");
+      assert(r.warnings.some(function (w) { return w.text === "A door with a receiver (type 4) opens and closes only from its button."; }), "receiver warning text changed");
     });
     test("Resize X and Rotate C are listed as community keybinds with a source", function () {
       ["X", "C"].forEach(function (k) {

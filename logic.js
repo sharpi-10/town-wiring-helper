@@ -444,8 +444,70 @@
     return { parts: parts, steps: steps };
   }
 
+  /** Keypad sizes in studs (wide x tall x thick). A suggested build, not a game rule. */
+  const KEYPAD = {
+    panel: [2.4, 3.8, 0.3], screen: [1.9, 0.4, 0.1], key: [0.5, 0.5, 0.2], gap: 0.2,
+    rows: [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["*", "0", "#"]]
+  };
+  const keypadKeys = KEYPAD.rows.reduce((a, r) => a.concat(r), []);
+  const ROW_WORDS = ["top row", "second row", "third row", "bottom row"];
+  const COL_WORDS = ["left", "middle", "right"];
+
+  /** Where a key sits in the 3 by 4 grid, counted like a phone keypad. */
+  function keyPos(k) {
+    let row = 0, col = 0;
+    KEYPAD.rows.forEach((r, ri) => { const ci = r.indexOf(k); if (ci >= 0) { row = ri; col = ci; } });
+    return { row: row, col: col, text: ROW_WORDS[row] + ", " + COL_WORDS[col] };
+  }
+  const keyName = (k) => (k === "*" ? "the * key" : k === "#" ? "the # key" : "key " + k);
+
+  /**
+   * A keypad. Town has no keypad or code lock in the guides, so this is a panel of plain keys
+   * with one real key hidden among them: that key is a button group (the official button wiring).
+   */
+  function keypadGroup(o) {
+    const P = KEYPAD;
+    const pg = "Keypad panel (stays still)";
+    const g = o.group;
+    const sec = o.section;
+    const psec = "Build the keypad panel";
+    const hide = { partTransparency: W.buttonWirePartTransparency, eOn: "the key" };
+    const k = o.secret;
+    const pos = keyPos(k);
+    const name = keyName(k);
+    const Name = name.charAt(0).toUpperCase() + name.slice(1);
+    const others = keypadKeys.filter((x) => x !== k);
+    const where = o.where || "on the wall beside the door";
+    const parts = [
+      plainPart(pg, "Panel", "Dark stone grey", (o.place || "On the wall beside the door.") + " " + dims(P.panel) + " studs (wide x tall x thick). Not wired."),
+      plainPart(pg, "Screen strip", "Really black", dims(P.screen) + " studs, across the top of the panel's face. Just for looks."),
+      plainPart(pg, "Other " + others.length + " keys", "Light stone grey", dims(P.key) + " studs each, in the 3 by 4 grid on the panel's face, " + fmt(P.gap) + " studs apart. Every spot except " + name + " (" + pos.text + "). Plain parts, not wired."),
+      plainPart(g, Name + " (the real key)", "Light stone grey", dims(P.key) + " studs, in its spot in the grid (" + pos.text + "). Same size and colour as the others, so it doesn't stand out."),
+      wirePart(g, "Key wire 1 (start)", T.START, o.seconds, "0", GREY, "Behind the panel, level with " + name + ". Its part Transparency is 1.", hide),
+      wirePart(g, "Key wire 2 (end)", T.END, o.seconds, "0", GREY,
+        o.travel > 0 ? fmt(o.travel) + " studs from wire 1, pointing into the wall (the push). Part Transparency 1." : "Same spot and rotation as wire 1 (no movement). Part Transparency 1.",
+        hide),
+      wirePart(g, "Sender", T.SENDER, 1, "0", o.colour, "Behind the panel, out of sight. Senders have no distance limit inside your plot.")
+    ];
+    const w1 = parts[4], w2 = parts[5], snd = parts[6];
+    const grid = P.rows.map((r) => r.join(" ")).join(" / ");
+    const steps = [
+      step(psec, "Press " + key(K.newPart) + ", pick a Normal part and press " + key(K.resize) + " to size it " + dims(P.panel) + " studs (wide x tall x thick). Paint it Dark stone grey and press " + key(K.move) + " to put it " + where + ". This is the panel. It stays still, so it never goes in the key group."),
+      step(psec, "Make the screen strip: a Normal part " + dims(P.screen) + " studs, painted Really black, across the top of the panel's face. It's just for looks."),
+      step(psec, "Make the other " + others.length + " keys: Normal parts " + dims(P.key) + " studs, painted Light stone grey, in a 3 by 4 grid below the screen strip, " + fmt(P.gap) + " studs apart, counted like a phone keypad (" + grid + "). Leave the spot for " + name + " empty (" + pos.text + "). The keys have no numbers in Town unless you add your own. These are plain parts, so pressing them does nothing."),
+      step(sec, "Make " + name + ": a Normal part " + dims(P.key) + " studs, painted Light stone grey like the others, in the empty spot (" + pos.text + "). This is the real key."),
+      wireStep(sec, w1, "key wire 1", "Put it just behind the panel, level with " + name + ", so players can't see it."),
+      wireStep(sec, w2, "key wire 2",
+        o.travel > 0 ? "Place it " + fmt(o.travel) + " studs from wire 1 towards the wall, so the key pushes in a little." : "Put it on exactly the same spot as wire 1, so the key doesn't move."),
+      wireStep(sec, snd, "the sender", "Tuck it behind the panel, out of sight. It sends " + o.colour + " to every receiver of that colour on your plot. It fires only when wire 1's time (R2 " + w1.r2 + ") completes, so keep that number small."),
+      groupStep(sec, [name, "both key wires", "the sender"], "Leave the panel, screen strip and other keys out of this group, so only the real key moves.")
+    ];
+    return { parts: parts, steps: steps };
+  }
+
   /** Where the button or lever goes: buttons and simple levers on a wall, a console lever on a desk. */
   function controlSpot(i, thing) {
+    if (i.controlType === "keypad") return { where: "on the wall beside the " + thing, place: "Where players can reach it, e.g. on the wall beside the " + thing + "." };
     if (i.controlType !== "lever") return { where: "on the wall beside the " + thing, place: "Where players press it, e.g. on the wall beside the " + thing + "." };
     if (i.leverStyle === "console") return { where: "on a desk or the floor beside the " + thing, place: "Where players can reach it, e.g. on a desk beside the " + thing + "." };
     return { where: "on the wall beside the " + thing, place: "Where players pull it, e.g. on the wall beside the " + thing + "." };
@@ -453,6 +515,9 @@
 
   /** The button or lever group a door's receiver listens to, from the form's control inputs. */
   function controlGroup(i, o) {
+    if (i.controlType === "keypad") {
+      return keypadGroup({ group: "Keypad key group", section: "Build the real key", colour: i.colour, seconds: i.buttonS, travel: i.keyPush, secret: i.secretKey, where: o.where, place: o.place });
+    }
     return i.controlType === "lever"
       ? leverGroup({ group: "Lever group", section: "Build the lever", colour: i.colour, seconds: i.buttonS, angle: i.leverAngle, style: i.leverStyle, where: o.where, place: o.place })
       : buttonGroup({ group: "Button group", section: "Build the button", colour: i.colour, seconds: i.buttonS, travel: i.buttonTravel, where: o.where, place: o.place });
@@ -460,13 +525,21 @@
 
   function controlWarnings(i, thing) {
     const lever = i.controlType === "lever";
-    const w = lever ? "lever" : "button";
+    const keypad = i.controlType === "keypad";
+    const w = lever ? "lever" : keypad ? "key" : "button";
+    const kn = keypad ? keyName(i.secretKey) : "";
     const out = [
-      badge("official", "A " + thing + " with a receiver (type 4) opens and closes only from its button." + (lever ? " Here the lever is that button." : ""), "info", "wiki-signal-door"),
+      badge("official", "A " + thing + " with a receiver (type 4) opens and closes only from its button." + (lever ? " Here the lever is that button." : keypad ? " Here " + kn + " on the keypad is that button." : ""), "info", "wiki-signal-door"),
       badge("official", "The sender and receiver must be exactly the same colour (" + i.colour + "). " + D.colourReminder, "info", "wiki-type3"),
       badge("official", "Setting the part Transparency of the " + w + "'s wire 1 and wire 2 to 1 makes them non-interactable, so E lands on the " + w + ".", "info", "wiki-signal-door")
     ];
-    if (lever) {
+    if (keypad) {
+      out.push(badge("unverified", "None of the guides mention a keypad or code lock in Town. This keypad is a button group hidden among plain keys: only " + kn + " opens the " + thing + ", and anyone who presses it gets in. There's no code of several digits.", "warn"));
+      out.push(badge("unverified", "The guides don't say whether Town shows a hint when you look at a wired group. If it does, the hint would give away the real key, so check in game.", "warn"));
+      out.push(badge("community", "Press " + K.resize + " to resize parts.", "info", "paryx-building"));
+      out.push(badge(null, "Building tip: the panel, screen strip and other keys stay out of the key group, so only the real key moves. Only tell your secret key to players you trust.", "info"));
+      if (i.keyPush === 0) out.push(badge("unverified", "With a key push of 0, wire 1 and wire 2 sit on the same spot. The guides don't say whether a zero move still fires the sender.", "warn"));
+    } else if (lever) {
       out.push(badge("unverified", "Town has no lever part. This lever is a button group whose handle tips over instead of pushing in, using the official rotation rule. The guides don't say whether it stays tipped or springs back like a button, so test it in game.", "warn"));
       out.push(badge("official", "Rotating the wire pair rotates the object, pivoting on the centre of wires 1 and 2.", "info", "wiki"));
       if (i.leverStyle === "console") {
@@ -511,16 +584,22 @@
 
   const controlTypes = [{ v: "button", label: "Button" }, { v: "lever", label: "Lever" }];
   const leverStyles = [{ v: "console", label: "Console lever" }, { v: "bar", label: "Simple bar" }];
+  const keypadControlTypes = controlTypes.concat([{ v: "keypad", label: "Keypad" }]);
 
   /** Button push, lever angle and timing, shown for whichever control is picked. */
-  function controlTuning(cond, nested) {
+  function controlTuning(cond, nested, withKeypad) {
     const and = (extra) => Object.assign({}, cond, extra);
+    const keypadFields = withKeypad ? [
+      when(sel("secretKey", "Secret key", keypadKeys.map((k) => ({ v: k, label: k + " (" + keyPos(k).text + ")" })), "7", "The one key that opens it. The other keys do nothing. Pick your own and keep it to yourself."), and({ controlType: "keypad" }), nested),
+      when(num("keyPush", "Key push", 0.1, { min: 0, max: 0.5, step: 0.05, help: "How far the real key moves in. Keep it small so it looks like the others." }), and({ controlType: "keypad" }), nested)
+    ] : [];
     return [
       when(num("buttonTravel", "Button push", 0.2, { min: 0, max: 2, step: 0.1, help: "How far the button moves in. 0 = it stays still (not confirmed)." }), and({ controlType: "button" }), nested),
       when(choice("leverStyle", "Lever style", leverStyles, "console", "Console: a handle on two arms over a slotted base. Simple bar: one upright bar on a wall."), and({ controlType: "lever" }), nested),
-      when(num("leverAngle", "Lever tip angle", 45, { unit: "°", min: 1, max: 180, step: 1, integer: true, help: "How far the handle tips over: the rotation on lever wire 2." }), and({ controlType: "lever" }), nested),
-      when(secs("buttonS", "Button or lever time", 0.2, "R2 on both of its wires. The sender fires when wire 1's time completes."), cond, nested)
-    ];
+      when(num("leverAngle", "Lever tip angle", 45, { unit: "°", min: 1, max: 180, step: 1, integer: true, help: "How far the handle tips over: the rotation on lever wire 2." }), and({ controlType: "lever" }), nested)
+    ].concat(keypadFields, [
+      when(secs("buttonS", withKeypad ? "Button, lever or key time" : "Button or lever time", 0.2, "R2 on both of its wires. The sender fires when wire 1's time completes."), cond, nested)
+    ]);
   }
 
   /** The tick box and its options, for doors that open with E unless you tick it. */
@@ -704,7 +783,7 @@
   });
 
   /* 4/11. Button door and vault door ----------------------------------- */
-  function buttonDoorFields(d) {
+  function buttonDoorFields(d, withKeypad) {
     return [
       sel("direction", "Door moves", [
         { v: "left", label: "Slides left" }, { v: "right", label: "Slides right" }, { v: "up", label: "Rises up" }
@@ -715,9 +794,9 @@
       num("distance", "Move distance", "", { optional: true, placeholder: "Width (or height if rising)", help: "Blank = the full width (or height when rising)." }),
       secs("openS", "Open time", d.openS, "Door wire 2's R2."),
       secs("closeS", "Close time", d.closeS, "Door wire 1's R2."),
-      choice("controlType", "Open it with a", controlTypes, "button"),
+      choice("controlType", "Open it with a", withKeypad ? keypadControlTypes : controlTypes, "button"),
       colourField("colour", "Signal colour", d.colour, "The sender and receiver must be exactly this colour. Pick from your colour planner.")
-    ].concat(controlTuning({}, false), [
+    ].concat(controlTuning({}, false, withKeypad), [
       sound("Optional. Plays when the door is activated.")
     ]);
   }
@@ -740,11 +819,15 @@
     door.steps.push(groupStep("Build the " + o.thingLower, ["the " + o.thingLower + " panel", "wire 1", "wire 2", "the receiver"]));
 
     const lever = i.controlType === "lever";
-    const ctlName = lever ? "Lever" : "Button";
+    const keypad = i.controlType === "keypad";
+    const ctlName = lever ? "Lever" : keypad ? "Keypad" : "Button";
     const spot = controlSpot(i, o.thingLower);
-    const btn = controlGroup(i, { where: o.buttonWhere || (lever ? spot.where : null), place: o.buttonPlace || spot.place });
-    const steps = prepSteps().concat(door.steps, btn.steps,
-      finishSteps("Press " + key(K.interact) + " on the " + ctlName.toLowerCase() + ". The " + o.thingLower + " should " + (rising ? "rise " : "slide ") + fmt(dist) + " studs " + i.direction + " in " + fmt(i.openS) + " s. Pressing E on the " + o.thingLower + " itself does nothing now.", o.save));
+    const btn = controlGroup(i, { where: o.buttonWhere || (lever || keypad ? spot.where : null), place: o.buttonPlace || spot.place });
+    const moves = (rising ? "rise " : "slide ") + fmt(dist) + " studs " + i.direction + " in " + fmt(i.openS) + " s.";
+    const testText = keypad
+      ? "Press " + key(K.interact) + " on " + keyName(i.secretKey) + " on the keypad. The " + o.thingLower + " should " + moves + " Pressing E on the other keys, or on the " + o.thingLower + " itself, does nothing."
+      : "Press " + key(K.interact) + " on the " + ctlName.toLowerCase() + ". The " + o.thingLower + " should " + moves + " Pressing E on the " + o.thingLower + " itself does nothing now.";
+    const steps = prepSteps().concat(door.steps, btn.steps, finishSteps(testText, o.save));
     const warnings = controlWarnings(i, "door");
     if (snd.warning) warnings.unshift(snd.warning);
     if (o.extraWarnings) o.extraWarnings.forEach((w) => warnings.push(w));
@@ -753,7 +836,7 @@
         { label: o.thing + " wire 2 offset", value: fmt(dist) + " studs " + i.direction, key: "offset" },
         { label: "Signal colour", value: i.colour, colour: i.colour },
         { label: "Open / close", value: fmt(i.openS) + " s / " + fmt(i.closeS) + " s" }
-      ],
+      ].concat(keypad ? [{ label: "Secret key", value: i.secretKey + " (" + keyPos(i.secretKey).text + ")", key: "secret" }] : []),
       offset: dist,
       parts: door.parts.concat(btn.parts), steps: steps, warnings: warnings,
       diagram: {
@@ -1243,8 +1326,8 @@
   /* 11. Vault door ----------------------------------------------------- */
   RECIPES.push({
     id: "vault-door", title: "Vault door", icon: "vault", group: "Security", confidence: "official",
-    blurb: "A slow, heavy button door.",
-    fields: buttonDoorFields({ direction: "left", width: 6, height: 9, thickness: 1, openS: 2, closeS: 2, colour: "Royal purple" }),
+    blurb: "A slow, heavy door that opens from a button, lever or keypad.",
+    fields: buttonDoorFields({ direction: "left", width: 6, height: 9, thickness: 1, openS: 2, closeS: 2, colour: "Royal purple" }, true),
     build(i) {
       return buildButtonDoor(i, {
         thing: "Vault door", thingLower: "vault door", doorGroup: "Vault door group", save: "vault",
@@ -1345,6 +1428,9 @@
     out.inputs = inputs;
     if (inputs.controlType === "lever" && inputs.control !== false && out.diagram) {
       out.diagram.lever = { style: inputs.leverStyle, angle: inputs.leverAngle, dims: CONSOLE };
+    }
+    if (inputs.controlType === "keypad" && out.diagram) {
+      out.diagram.keypad = { key: inputs.secretKey, push: inputs.keyPush, rows: KEYPAD.rows, dims: KEYPAD };
     }
     const seen = {};
     out.steps.forEach((s, n) => {

@@ -758,7 +758,8 @@ code { font-family: var(--mono); font-size: .9em; }
 }
 .choice__opt input:checked + .choice__face .icon { color: var(--accent); }
 .choice__opt input[value="lever"]:checked + .choice__face .icon { transform: rotate(-24deg); transform-origin: 50% 85%; }
-.choice__opt input[value="button"]:checked + .choice__face .icon { animation: press .35s var(--ease); }
+.choice__opt input[value="button"]:checked + .choice__face .icon,
+.choice__opt input[value="keypad"]:checked + .choice__face .icon { animation: press .35s var(--ease); }
 .choice__opt input:focus-visible + .choice__face { outline: 3px solid var(--accent); outline-offset: 2px; }
 @keyframes press { 40% { transform: scale(.82); } }
 
@@ -1158,6 +1159,11 @@ code { font-family: var(--mono); font-size: .9em; }
 .dg-hinge { fill: var(--accent); }
 .dg-shaft { fill: var(--bg-2); stroke: var(--dg-wall-line); stroke-dasharray: 4 3; }
 .dg-person { fill: var(--dg-text); opacity: .55; }
+.kp-num { font: 800 11px var(--font); fill: #2a2d33; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.kp-ring { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.kp-pulse { fill: var(--accent); fill-opacity: .14; stroke: var(--accent); stroke-width: 2.5; opacity: 0; }
+.kp-lead { fill: none; stroke: var(--dg-ghost); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.kp-lead--accent { stroke: var(--accent); }
 
 /* Signal flow */
 .flow-node rect { fill: var(--panel); stroke: var(--line-2); stroke-width: 1.2; }
